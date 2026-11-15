@@ -45,6 +45,29 @@ def test_a_cowbell_of_two_squares_gets_two_notes_without_near_copies():
     assert sorted(set(round(f) for f in found)) == [552, 816]
 
 
+
+def test_a_cowbells_two_pitches_leave_out_the_octaves_of_its_bank():
+    from scipy import signal
+    t = np.arange(int(0.5 * SR)) / SR
+    bell = (signal.square(2 * np.pi * 541.0 * t) + signal.square(2 * np.pi * 801.0 * t)) * np.exp(-t / 0.15)
+    lo, hi = F.cowbell_pitches(bell, banks=[(541.0, 801.0, 1082.0)])
+    assert (lo, hi) == (pytest.approx(541.0, rel=0.01), pytest.approx(801.0, rel=0.01))
+
+
+def test_a_two_square_cowbell_fit_has_two_squares_and_the_oscillator_under_its_upper_octave(tmp_path):
+    import soundfile as sf
+    from scipy import signal
+    t = np.arange(int(0.4 * SR)) / SR
+    bell = (signal.square(2 * np.pi * 545.0 * t) + signal.square(2 * np.pi * 633.0 * t)) * np.exp(-t / 0.1)
+    path = tmp_path / 'Cowbell 01.wav'
+    sf.write(path, bell * 0.5, SR)
+    r = F.fit_one({'path': str(path), 'name': 'Cowbell 01', 'cats': ['cowbell'], 'library': [], 'prior': '',
+                   'screen': 1, 'screen_evals': 20, 'starts': 1, 'evals': 40, 'restarts': 0, 'sigma': 0.2,
+                   'max_seconds': 1.0, 'peak_db': -1.0, 'seed': 0, 'cowbell_squares': True})
+    freqs = sorted(getattr(r['params'], f) for f in F.METAL_FREQS)
+    assert freqs[:4] == [0.0] * 4 and freqs[4:] == [pytest.approx(545.0, rel=0.01), pytest.approx(633.0, rel=0.01)]
+    assert r['params'].osc_freq <= 2.0 * 633.0 * 1.01
+
 def test_a_cowbell_keeps_its_own_notes_over_a_cymbal_bank_that_holds_them():
     from scipy import signal
     t = np.arange(int(0.5 * SR)) / SR

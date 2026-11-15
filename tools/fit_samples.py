@@ -23,7 +23,9 @@ A sample whose energy above 2 kHz is mostly steady partials (cowbells, and
 hats and cymbals without the partials section) is fitted with the metal
 section on: the six oscillator frequencies are the square-wave fundamentals
 whose odd harmonics explain those partials, and the search adds the
-band-passes, their decays and levels, the Q and the high-pass.
+band-passes, their decays and levels, the Q and the high-pass. A cowbell of a
+machine in COWBELL_SQUARE_MACHINES gets one square on each of its two pitches
+instead, the four others silent.
 
 A snare whose first 50 ms ring at two pitches, as an analog snare's two
 oscillators do, the upper one at least 4.4 dB under the lower one or louder,
@@ -333,7 +335,7 @@ METAL_FIXED = {'eq_gain_db': 0.0}
 
 
 def decode(u: np.ndarray, switches: tuple, freqs: tuple = (), bp_q_max: float = NOISE_BP_Q_MAX,
-           dist_max: float = 1.0, osc2: bool = False) -> VoiceParams:
+           dist_max: float = 1.0, osc2: bool = False, osc_max: float = math.inf) -> VoiceParams:
     """VoiceParams from a unit-cube vector and the (wave, mod mode, filter, env) switches;
     a vector longer than CONTINUOUS (and oscillator 2's controls, with osc2) carries
     the metal section, on the oscillator freqs (and leaves METAL_FIXED as it says)."""
@@ -358,6 +360,7 @@ def decode(u: np.ndarray, switches: tuple, freqs: tuple = (), bp_q_max: float = 
     if fields['noise_filter'] == FILT_BP:
         fields['noise_q'] = min(fields['noise_q'], bp_q_max)
     fields['distortion'] = min(fields['distortion'], dist_max)
+    fields['osc_freq'] = min(fields['osc_freq'], osc_max)
     return VoiceParams(**fields)
 
 
@@ -653,6 +656,7 @@ class Target:
         self.bp_q_max = NOISE_BP_Q_MAX     # fit_one frees it for toms
         self.dist_max = 1.0                # fit_one caps it on toms
         self.osc2 = False                  # fit_one adds oscillator 2 to a snare that has two tones
+        self.osc_max = math.inf            # fit_one bounds the oscillator on a two-square cowbell
 
     def use_metal(self, freqs: tuple):
         """Fit with the metal section on these oscillator frequencies: the render has the
@@ -834,13 +838,13 @@ OSC2_TOP_HZ = 2000.0        # ... and under this: higher, a peak of a snare's fi
 T60 = math.log(1000.0)      # time constants of an exponential to -60 dB, as the engine's decays are set
 
 
-def second_tone(x: np.ndarray):
+def second_tone(x: np.ndarray, apart: float = OSC2_APART, min_balance: float = OSC2_MIN_BALANCE):
     """Oscillators 1 and 2 of a hit that rings at two pitches: its two strongest
     tones (fit_partials: those of its first 50 ms and its real tones, by energy) under
     OSC2_TOP_HZ and within oscillator 2's ratios, the longer one on oscillator 1.
     {'osc_freq', 'osc_decay_ms', 'osc2_ratio', 'osc2_balance', 'osc2_decay_ms'}, decays
     to -60 dB and the balance setting the two levels at the hit; None for a hit of one tone,
-    or whose upper tone is under OSC2_MIN_BALANCE."""
+    or whose upper tone is under min_balance (tones nearer than apart octaves are one)."""
     rows = np.concatenate([fit_partials.short_tones(x), fit_partials.real_tones(x)])
     rows = rows[rows[:, 0] < OSC2_TOP_HZ]
     if len(rows) < 2:
@@ -849,7 +853,7 @@ def second_tone(x: np.ndarray):
     a = int(np.argmax(energy))
     lo, hi = OSC2_CONTINUOUS[1][1:3]
     ratio = rows[:, 0] / rows[a, 0]
-    near = (ratio >= lo) & (ratio <= hi) & (np.abs(np.log2(ratio)) > OSC2_APART)
+    near = (ratio >= lo) & (ratio <= hi) & (np.abs(np.log2(ratio)) > apart)
     if not near.any():
         return None
     b = int(np.argmax(np.where(near, energy, -1.0)))
@@ -861,10 +865,39 @@ def second_tone(x: np.ndarray):
     ms = lambda decay: min(max(decay * T60 * 1000.0, 10.0), 10000.0)
     louder = lb / max(la, 1e-12)
     balance = louder / 2.0 if louder <= 1.0 else 1.0 - 0.5 / louder
-    if balance < OSC2_MIN_BALANCE:
+    if balance < min_balance:
         return None
     return {'osc_freq': float(fa), 'osc_decay_ms': ms(da), 'osc2_ratio': float(fb / fa),
             'osc2_balance': float(balance), 'osc2_decay_ms': ms(db)}
+
+
+# A cowbell rings at two pitches not related by a whole number: about 540 and 800 Hz on the
+# TR-808 and CR-8000, 545 and 633 Hz on the TR-707, 581 and 678 Hz on the TR-626, 432 and
+# 479 Hz on the RZ-1. On these machines (but the TR-808) its fit is the metal section with
+# one square on each pitch, the four others silent, and the oscillator under the upper
+# pitch's octave: it won by ear over the six squares of the bank, which double the two
+# notes, and over oscillator 2 on them (none of 19). The TR-808's and TR-505's held.
+COWBELL_CATEGORIES = {'cowbell'}
+COWBELL_SQUARE_MACHINES = {'roland tr-707', 'roland cr-8000', 'roland tr-626', 'casio rz-1'}
+COWBELL_APART = 0.12        # octaves: the TR-707 and TR-626 pairs are 0.21-0.23 apart
+COWBELL_OSC_SPAN = 2.0      # the main oscillator stays under this many times the upper pitch
+
+
+def cowbell_pitches(x: np.ndarray, banks=()):
+    """(lower Hz, upper Hz) of a cowbell's two pitches: the notes of its metal bank when
+    it has two, else its two strongest tones; None when neither shows two."""
+    notes = []
+    for f in sorted(metal_fundamentals(x, banks)):
+        # a note an octave or a twelfth over another is its harmonic, not a note of its own
+        if not any(abs(f - k * g) < 0.01 * f for g in notes for k in (1, 2, 3)):
+            notes.append(f)
+    if len(notes) == 2:
+        return notes[0], notes[1]
+    tones = second_tone(x, COWBELL_APART, 0.0)
+    if tones is None:
+        return None
+    f1, f2 = tones['osc_freq'], tones['osc_freq'] * tones['osc2_ratio']
+    return min(f1, f2), max(f1, f2)
 
 
 OSC2_FIT_S = 0.15           # the two tones are fitted to this much of the hit ...
@@ -1105,7 +1138,7 @@ def metal_filter(x: np.ndarray, freqs: tuple):
     return tuple(float(v) for v in np.exp(best.x[:6]))
 
 
-def metal_starts(p: VoiceParams, x: np.ndarray, freqs: tuple) -> list:
+def metal_starts(p: VoiceParams, x: np.ndarray, freqs: tuple, tick: bool = True) -> list:
     """p with the metal section on, on the fundamentals. First the filters measured on the
     sample's partials (metal_filter), with both bands decaying together, the second one
     longer or shorter, and a linear decay that holds then falls away (open hats), also
@@ -1115,7 +1148,7 @@ def metal_starts(p: VoiceParams, x: np.ndarray, freqs: tuple) -> list:
     base = {**p.__dict__, **dict(zip(METAL_FREQS, freqs)), 'osc_mix': min(p.osc_mix, 0.3),
             **METAL_FIXED}
     quiet = {'osc_mix': 1.0, 'wave': WAVE_SINE, 'osc_freq': 10000.0, 'osc_decay_ms': 10.0}
-    measured = metal_filter(x, freqs)
+    measured = metal_filter(x, tuple(f for f in freqs if f > 0.0))
     out = []
     if measured is not None:
         f1, q1, f2, q2, ratio, fhp = measured
@@ -1125,7 +1158,7 @@ def metal_starts(p: VoiceParams, x: np.ndarray, freqs: tuple) -> list:
                  'metal_band2_level': min(lv2, 1.0)}
         for d1, d2, curve, extra in ((dcy, dcy, 0.0, {}), (dcy, dcy * 0.3, 0.0, {}),
                                      (dcy * 0.3, dcy, 0.0, {}), (dcy * 0.8, dcy * 0.8, 1.0, {}),
-                                     (dcy, dcy, 0.0, quiet), (dcy * 0.8, dcy * 0.8, 1.0, quiet)):
+                                     *(((dcy, dcy, 0.0, quiet), (dcy * 0.8, dcy * 0.8, 1.0, quiet)) if tick else ())):
             out.append(VoiceParams(**{**base, **bands, 'metal_band1_decay_ms': d1,
                                       'metal_band2_decay_ms': d2, 'metal_curve': curve, **extra}))
         return out
@@ -1172,7 +1205,8 @@ def cma_run(target: Target, x0, sw: tuple, sigma: float, evals: int, seed: int, 
     es = cma.CMAEvolutionStrategy(np.asarray(x0, float), sigma, opts)
     while not es.stop():
         xs = es.ask()
-        es.tell(xs, [target.score(decode(x, sw, target.metal_freqs, target.bp_q_max, target.dist_max, target.osc2))
+        es.tell(xs, [target.score(decode(x, sw, target.metal_freqs, target.bp_q_max, target.dist_max, target.osc2,
+                                                    target.osc_max))
                      for x in xs])
     if es.result.xbest is None:
         return float('inf'), np.asarray(x0, float), es.result.evaluations
@@ -1217,9 +1251,16 @@ def fit_one(job: dict) -> dict:
     # acoustic cymbal, six squares sound like a drum machine, however well they score. A
     # sample with the partials section gets none: its classic version is for engines
     # without either section
-    target.use_metal(() if section else metal_fundamentals(x, job.get('banks', ())))
-    metal = bool(target.metal_freqs)
+    pair = cowbell_pitches(x, job.get('banks', ())) \
+        if job.get('cowbell_squares') and set(job['cats']) & COWBELL_CATEGORIES else None
+    if pair:
+        section = False
+        target.use_metal((pair[0], pair[1], 0.0, 0.0, 0.0, 0.0))
+        target.osc_max = COWBELL_OSC_SPAN * pair[1]
+    else:
+        target.use_metal(() if section else metal_fundamentals(x, job.get('banks', ())))
     osc2 = second_tone(x) if set(job['cats']) & OSC2_CATEGORIES and not section else None
+    metal = bool(target.metal_freqs)
     target.osc2 = osc2 is not None
     seeds = itertools.count(job['seed'] + 1)
     code = lambda p: encode(p, metal, target.osc2)
@@ -1229,7 +1270,8 @@ def fit_one(job: dict) -> dict:
             and strike_jitter(x, strays=False) < STRIKE_JITTER:
         target.strike = strike_track(x)
     target.dist_max = TOM_DIST_MAX if set(job['cats']) & DIST_CAP_CATEGORIES else 1.0
-    back = lambda u, sw: decode(u, sw, target.metal_freqs, target.bp_q_max, target.dist_max, target.osc2)
+    back = lambda u, sw: decode(u, sw, target.metal_freqs, target.bp_q_max, target.dist_max, target.osc2,
+                                target.osc_max)
     waves = job.get('waves') or waves_for(job['cats'])
     envs = noise_envs_for(job['cats'])
     allowed = lambda p: VoiceParams(**{**p.__dict__, 'wave': p.wave if p.wave in waves else waves[0],
@@ -1240,7 +1282,7 @@ def fit_one(job: dict) -> dict:
                'prior': [neutral(p) for p in prior_starts(x, job['prior'])]}
     sources = {src: [allowed(p) for p in ps] for src, ps in sources.items()}
     if metal:
-        sources = {src: [m for p in ps for m in metal_starts(p, x, target.metal_freqs)]
+        sources = {src: [m for p in ps for m in metal_starts(p, x, target.metal_freqs, tick=not pair)]
                    for src, ps in sources.items()}
     if osc2:
         # each start as it is, and on the two measured tones
@@ -1248,7 +1290,7 @@ def fit_one(job: dict) -> dict:
                    for src, ps in sources.items()}
     cands = [(target.score(p), src, p) for src, ps in sources.items() for p in ps]
     if not cands:
-        default = metal_starts(VoiceParams(), x, target.metal_freqs)[0] if metal else VoiceParams()
+        default = metal_starts(VoiceParams(), x, target.metal_freqs, tick=not pair)[0] if metal else VoiceParams()
         cands = [(target.score(default), 'default', default)]
     start_loss = min(c[0] for c in cands)
 
@@ -1556,7 +1598,8 @@ def main() -> None:
                      'prior': args.prior, 'screen': args.screen, 'screen_evals': args.screen_evals,
                      'starts': args.starts, 'evals': args.evals, 'restarts': args.restarts,
                      'sigma': args.sigma, 'max_seconds': args.max_seconds, 'peak_db': args.peak_db,
-                     'seed': args.seed, 'partials': not args.no_partials, 'waves': waves})
+                     'seed': args.seed, 'partials': not args.no_partials, 'waves': waves,
+                     'cowbell_squares': bool({d.lower() for d in path.parts[:-1]} & COWBELL_SQUARE_MACHINES)})
     if args.sections:
         print(f'{len(jobs)} sections to refit, {args.jobs} jobs', flush=True)
     else:

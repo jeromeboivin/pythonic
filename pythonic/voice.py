@@ -62,12 +62,12 @@ NENV_EXP, NENV_LINEAR, NENV_MOD = K.NENV_EXP, K.NENV_LINEAR, K.NENV_MOD
 MOD_HOLD_MAX_MS = 100.0  # longest hold of the decay pitch modulation
 
 METAL_PARAMS = {
-    'metal_freq1': (205.3, 'MetalFreq1', ' Hz', 20.0, 2000.0),
-    'metal_freq2': (304.4, 'MetalFreq2', ' Hz', 20.0, 2000.0),
-    'metal_freq3': (369.6, 'MetalFreq3', ' Hz', 20.0, 2000.0),
-    'metal_freq4': (522.7, 'MetalFreq4', ' Hz', 20.0, 2000.0),
-    'metal_freq5': (540.0, 'MetalFreq5', ' Hz', 20.0, 2000.0),
-    'metal_freq6': (800.0, 'MetalFreq6', ' Hz', 20.0, 2000.0),
+    'metal_freq1': (205.3, 'MetalFreq1', ' Hz', 0.0, 2000.0),
+    'metal_freq2': (304.4, 'MetalFreq2', ' Hz', 0.0, 2000.0),
+    'metal_freq3': (369.6, 'MetalFreq3', ' Hz', 0.0, 2000.0),
+    'metal_freq4': (522.7, 'MetalFreq4', ' Hz', 0.0, 2000.0),
+    'metal_freq5': (540.0, 'MetalFreq5', ' Hz', 0.0, 2000.0),
+    'metal_freq6': (800.0, 'MetalFreq6', ' Hz', 0.0, 2000.0),
     'metal_tune': (0.0, 'MetalTune', ' sm', -24.0, 24.0),
     'metal_band1_freq': (3440.0, 'MetalB1Freq', ' Hz', 200.0, 16000.0),
     'metal_band1_decay_ms': (300.0, 'MetalB1Dcy', ' ms', 10.0, 10000.0),
