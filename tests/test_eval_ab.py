@@ -514,3 +514,16 @@ def test_a_big_instrument_is_sampled_until_its_grades_disagree(tmp_path, monkeyp
     back = api.undo()                                # the last kick was Weak after all
     api.answer({'token': back['token'], 'grade': 2})
     assert api.summary()['todo_grade'] == 5          # mixed: the rest of the kicks come back
+
+
+def test_export_copies_the_current_fit_of_the_judged_samples_only(world, tmp_path):
+    store, *_ = world
+    sample_id, old, new = new_version(store, 'Machine A/BD Kick 01', 300.0)
+    store.run("INSERT INTO comparisons(sample_id, old_fit, new_fit, reason, status, outcome, ts)"
+              " VALUES(?,?,?,'test','done','better',1.0)", sample_id, old, new)
+    out = tmp_path / 'export'
+    assert E.export_current(store, out, log=lambda *_: None) == 1
+    fit = store.one('SELECT * FROM fits WHERE id=?', new)
+    assert (out / 'Machine A/BD Kick 01.mtdrum').read_bytes() == store.path(fit['patch_file']).read_bytes()
+    assert (out / 'Machine A/BD Kick 01.fit.wav').read_bytes() == store.path(fit['wav_file']).read_bytes()
+    assert not (out / 'Machine A/SD Snare 02.mtdrum').exists()

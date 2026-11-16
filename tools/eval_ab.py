@@ -7,6 +7,7 @@ Blind A/B listening page for the sample fits, with a SQLite record of what you h
     venv/bin/python tools/eval_ab.py check [--threshold 0.75] [--queue]
     venv/bin/python tools/eval_ab.py ladder --only TEXT [--only TEXT ...] [--steps -3,-2,-1,0,1,2,3]
     venv/bin/python tools/eval_ab.py report
+    venv/bin/python tools/eval_ab.py export OUT [--only TEXT]
     venv/bin/python tools/eval_ab.py features
     venv/bin/python tools/eval_ab.py flags [--scan FOLDER]
 
@@ -48,6 +49,8 @@ flags     marks the registered samples that are not one drum hit (4 strikes or m
           sample can also be marked by ear in the page (key M). --scan lists the
           samples of a whole folder that would be marked (multi_hits.csv).
 features  measures every fit against its original again, after the measures change.
+export    copies the current fit of every judged sample (patch and render) into OUT, laid
+          out as a fit run (for tools/build_factory.py --update).
 report    grades by machine and category, defect tags against the fitter score
           and measured features, regressions, and how consistent the ears are.
 
@@ -524,6 +527,30 @@ def queue_ladder_picks(store: Store, log=print) -> int:
                                    f'ladder pick {r["pick_shift"]:+g} st')
     log(f'{queued} ladder picks queued')
     return queued
+
+
+def export_current(store: Store, out, only: str = '', log=print) -> int:
+    """Copy the current fit of every sample you have judged (graded, compared or picked on a
+    bench) to <out>/<sample path>.mtdrum, its render beside it as .fit.wav, as a fit run lays
+    them out; ``only`` keeps the samples whose path contains that text. Returns how many."""
+    out = pathlib.Path(out)
+    count = 0
+    for r in store.q("SELECT id, rel FROM samples s WHERE rel LIKE ? AND ("
+                     "EXISTS (SELECT 1 FROM grades g WHERE g.sample_id=s.id) OR "
+                     "EXISTS (SELECT 1 FROM comparisons c WHERE c.sample_id=s.id AND c.status='done') OR "
+                     "EXISTS (SELECT 1 FROM ladders l WHERE l.sample_id=s.id AND l.status='done')) ORDER BY rel",
+                     f'%{only}%'):
+        fit_id = current_fit(store, r['id'])
+        if fit_id is None:
+            continue
+        fit = store.one('SELECT patch_file, wav_file FROM fits WHERE id=?', fit_id)
+        target = out / r['rel']
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(store.path(fit['patch_file']), target.with_name(target.name + '.mtdrum'))
+        shutil.copyfile(store.path(fit['wav_file']), target.with_name(target.name + '.fit.wav'))
+        count += 1
+    log(f'{count} current fits exported to {out}')
+    return count
 
 
 def _rerender(args) -> tuple:
@@ -1180,6 +1207,9 @@ def main(argv=None) -> None:
     p.add_argument('--label', default='')
     p.add_argument('--jobs', type=int, default=0)
     sub.add_parser('report', help='what the verdicts say')
+    p = sub.add_parser('export', help='copy the current fits of the judged samples')
+    p.add_argument('out')
+    p.add_argument('--only', default='', help='only the samples whose path contains this text')
     sub.add_parser('features', help='measure every fit against its original again')
     p = sub.add_parser('flags', help='mark the samples that are not one hit')
     p.add_argument('--scan', default='', help='list the samples of this folder that would be marked')
@@ -1220,6 +1250,8 @@ def main(argv=None) -> None:
                 continue
             make_ladder(store, rows[0]['id'], steps, args.label or 'ladder')
             print(f'ladder queued for {rows[0]["rel"]}')
+    elif args.cmd == 'export':
+        export_current(store, args.out, args.only)
     elif args.cmd == 'check':
         check(store, args.threshold, args.queue, args.label, args.jobs)
     else:
