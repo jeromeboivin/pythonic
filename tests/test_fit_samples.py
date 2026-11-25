@@ -335,6 +335,30 @@ def test_one_stray_half_cycle_does_not_unpitch_a_sweep(monkeypatch):
     assert F.strike_jitter(None) > F.STRIKE_JITTER > F.strike_jitter(None, strays=False)
 
 
+def test_kicks_and_toms_sweep_their_pitch_but_hand_drums_and_percussion_may_wobble():
+    from pythonic.voice import MOD_DECAY
+    for cats in (['bd'], ['tom']):
+        assert F.mod_modes_for(cats) == (MOD_DECAY,)
+    for cats in (['tom', 'perc'], ['perc', 'sd'], ['perc'], ['sd'], ['cowbell']):
+        assert len(F.mod_modes_for(cats)) == 3
+
+
+def test_a_tom_with_a_wobbling_pitch_is_fitted_with_a_sweep(tmp_path, monkeypatch):
+    import soundfile as sf
+    from pythonic.preset_manager import DrumPatchParser
+    from pythonic.voice import MOD_SINE
+    samples, out = tmp_path / 'samples', tmp_path / 'patches'
+    samples.mkdir()
+    tom = render(VoiceParams(osc_freq=120.0, osc_decay_ms=250.0, osc_mix=1.0,
+                             mod_mode=MOD_SINE, mod_rate=12.0, mod_amount=6.0), 0.4)
+    sf.write(samples / 'Tom.wav', tom, SR)
+    monkeypatch.setattr('sys.argv', ['fit_samples.py', str(samples), str(out), '--prior', '',
+                                     '--screen', '1', '--screen-evals', '4', '--starts', '1',
+                                     '--evals', '8', '--restarts', '0', '--jobs', '1'])
+    F.main()
+    assert DrumPatchParser().parse_file(str(out / 'Tom.mtdrum'))['ModMode'] == 'Decay'
+
+
 def test_a_clap_keeps_the_burst_envelope():
     from pythonic.voice import NENV_MOD
     assert F.noise_envs_for(['clap']) == (NENV_MOD,)

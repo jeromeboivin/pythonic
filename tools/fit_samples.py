@@ -126,7 +126,7 @@ from pythonic.drum_channel import voice_seed  # noqa: E402
 from pythonic.preset_manager import (DrumPatchParser, DrumPatchWriter,  # noqa: E402
                                      apply_drum_patch_to_channel, convert_drum_patch_data)
 from pythonic.synthesizer import PythonicSynthesizer  # noqa: E402
-from pythonic.voice import (DrumVoice, FILT_BP, FILT_HP, FILT_LP, METAL_FREQS, MOD_DECAY,  # noqa: E402
+from pythonic.voice import (DrumVoice, FILT_BP, FILT_HP, FILT_LP, METAL_FREQS, MOD_DECAY, MOD_NOISE, MOD_SINE,  # noqa: E402
                             NENV_EXP, NENV_LINEAR, NENV_MOD, VoiceParams, WAVE_SAW, WAVE_SINE, WAVE_TRI,
                             PARTIALS_DEFAULTS, attack_norm, format_bands, metal_on, params_from_patch, parse_bands,
                             partials_on, osc2_on)
@@ -295,6 +295,19 @@ CLAP_CATEGORIES = {'clap'}
 
 def noise_envs_for(cats) -> tuple:
     return (NENV_MOD,) if set(cats) & CLAP_CATEGORIES else (NENV_EXP, NENV_LINEAR, NENV_MOD)
+
+
+# A kick or a plain tom sweeps its pitch down: fitted with the Sine or Noise modulation,
+# its pitch wobbles. Refitted on the sweep alone, 11 of 15 such fits won by ear and none
+# lost (the wobbling fits graded Good or better held). Hand drums (tom and percussion at
+# once), rims and other percussion keep all three: on hand drums the sweep won 3, lost 3
+SWEEP_ONLY_CATEGORIES = {'bd', 'tom'}
+MOD_MODES = (MOD_DECAY, MOD_SINE, MOD_NOISE)
+
+
+def mod_modes_for(cats) -> tuple:
+    cats = set(cats)
+    return (MOD_DECAY,) if cats & SWEEP_ONLY_CATEGORIES and 'perc' not in cats else MOD_MODES
 
 
 def mod_range(mod_mode: int) -> float:
@@ -1274,8 +1287,13 @@ def fit_one(job: dict) -> dict:
                                 target.osc_max)
     waves = job.get('waves') or waves_for(job['cats'])
     envs = noise_envs_for(job['cats'])
+    mods = mod_modes_for(job['cats'])
+    # a start on a modulation the drum may not use starts on no sweep (its rate and
+    # amount mean something else there)
+    unswept = {'mod_mode': mods[0], 'mod_amount': 0.0, 'mod_rate': VoiceParams().mod_rate}
     allowed = lambda p: VoiceParams(**{**p.__dict__, 'wave': p.wave if p.wave in waves else waves[0],
-                                       'noise_env': p.noise_env if p.noise_env in envs else envs[0]})
+                                       'noise_env': p.noise_env if p.noise_env in envs else envs[0],
+                                       **({} if p.mod_mode in mods else unswept)})
 
     # 1. starts, scored once
     sources = {'library': job['library'], 'partials': seed_starts(x),
@@ -1317,7 +1335,8 @@ def fit_one(job: dict) -> dict:
         for v in range(SWITCH_CHOICES):
             sw = list(best_sw)
             if sw[k] == v or (SWITCHES[k] == 'wave' and v not in waves) \
-                    or (SWITCHES[k] == 'noise_env' and v not in envs):
+                    or (SWITCHES[k] == 'noise_env' and v not in envs) \
+                    or (SWITCHES[k] == 'mod_mode' and v not in mods):
                 continue
             sw[k] = v
             f, u, _ = cma_run(target, code(best), tuple(sw), job['sigma'] * 0.7,
