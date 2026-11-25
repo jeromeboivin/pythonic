@@ -80,7 +80,11 @@ at --peak-db. It sums:
 - for a pitched drum, the semitones between the pitches of the half cycles
   over the first 50 ms, the first ones counting most (x1): the fine spectra
   are too long to hear where a sweep starts, and a strike that starts too
-  high makes the drum sound small.
+  high makes the drum sound small;
+- for a plain tom, the semitones between the pitches of its body from 40 to
+  300 ms (x2), and one more start: the best one with its pitch envelope set to
+  follow them. A tom bends down a few semitones over that time, which neither
+  the strike nor the fine spectra hear.
 
 Samples are mixed to mono and trimmed to their hit, past any near-silent
 lead-in before it (a recording's noise, or a capture's few milliseconds). The
@@ -103,6 +107,7 @@ for _var in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS'):
 import argparse
 import concurrent.futures
 import csv
+import dataclasses
 import importlib.util
 import itertools
 import math
@@ -518,6 +523,17 @@ STRIKE_LP = scipy.signal.butter(4, 1500.0, 'low', fs=SR, output='sos')
 STRIKE_STRAY_CATEGORIES = {'bd'}   # read without single strays (strike_jitter)
 STRIKE_JITTER = 0.1    # octaves: a sample whose half cycles stray more from their neighbours
                        # (noise, claps, hats) has no strike pitch
+# A plain tom bends down 3-7 semitones over its first 300 ms; fitted on the strike and the
+# fine spectra alone, the sweep turned into a click (50-95 st in 20-40 ms) and the pitch
+# held after it. Its bend put back by hand won 13 of 15 by ear (11 of them golden fits)
+BEND_CATEGORIES = {'tom'}          # plain toms: hand drums (tom and percussion) hold a note
+BEND_WEIGHT = 2.0      # score per semitone of difference in the bend
+BEND_MS = np.array([40.0, 60.0, 80.0, 120.0, 160.0, 220.0, 300.0])  # where it is compared
+BEND_FFT = 2048
+BEND_SPAN = 1.6        # the track follows the loudest peak within this ratio of the body's pitch
+BEND_QUIET = 1e-5      # a window this far under the whole sound's energy has no pitch
+BEND_AMOUNTS = (2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0)     # semitones tried by bend_start
+BEND_RATES = np.geomspace(60.0, 2000.0, 10)             # ms tried by bend_start
 
 
 def _octave_groups() -> np.ndarray:
@@ -601,6 +617,45 @@ def strike_track(x: np.ndarray):
                      left=np.nan, right=np.nan)
 
 
+def bends(cats) -> bool:
+    cats = set(cats)
+    return bool(cats & BEND_CATEGORIES) and 'perc' not in cats
+
+
+_BEND_WIN = np.hanning(BEND_FFT)
+_BEND_HZ = np.fft.rfftfreq(1 << 15, 1.0 / SR)
+
+
+def _peak_hz(y: np.ndarray, lo: float, hi: float) -> float:
+    p = np.abs(np.fft.rfft(y * np.hanning(len(y)), 1 << 15)) ** 2
+    sel = (_BEND_HZ >= lo) & (_BEND_HZ <= hi)
+    return float(_BEND_HZ[sel][np.argmax(p[sel])])
+
+
+def _bend_track(x: np.ndarray, f0: float) -> np.ndarray:
+    """log2 Hz of the loudest peak near f0 in a BEND_FFT window centred on each of BEND_MS
+    (NaN where the window is past the sound or too quiet)."""
+    total = float(np.sum(x ** 2))
+    out = np.full(len(BEND_MS), np.nan)
+    for i, ms in enumerate(BEND_MS):
+        c = int(ms / 1000.0 * SR)
+        y = x[max(c - BEND_FFT // 2, 0):c + BEND_FFT // 2]
+        if len(y) == BEND_FFT and np.sum(y ** 2) >= total * BEND_QUIET:
+            out[i] = math.log2(_peak_hz(y, f0 / BEND_SPAN, f0 * BEND_SPAN))
+    return out
+
+
+def bend_of(x: np.ndarray):
+    """(body pitch Hz, track) of a tom: its loudest pitch 30 Hz-1.5 kHz at 40 ms, and its
+    pitch over BEND_MS around it; None when the sound is too short to have one."""
+    c = int(0.04 * SR)
+    if len(x) < c + BEND_FFT:
+        return None
+    f0 = _peak_hz(x[c:c + 2 * BEND_FFT], 30.0, 1500.0)
+    track = _bend_track(x, f0)
+    return (f0, track) if np.isfinite(track).sum() >= 4 else None
+
+
 def strike_jitter(x: np.ndarray, strays: bool = True) -> float:
     """Median distance (octaves) of each half cycle's pitch from its neighbours' mean: small
     for a held or swept pitch, large for noise; without strays, single strays smoothed out
@@ -670,6 +725,7 @@ class Target:
         self.dist_max = 1.0                # fit_one caps it on toms
         self.osc2 = False                  # fit_one adds oscillator 2 to a snare that has two tones
         self.osc_max = math.inf            # fit_one bounds the oscillator on a two-square cowbell
+        self.bend = None                   # fit_one gives a plain tom its (pitch, bend track)
 
     def use_metal(self, freqs: tuple):
         """Fit with the metal section on these oscillator frequencies: the render has the
@@ -704,10 +760,10 @@ class Target:
 
     def loss(self, y: np.ndarray, parts: bool = False):
         """Score of render y; with parts, (spectra dB, magnitude, pitch, high dB, tonality,
-        octave balance, partials, punch, strike) before weighting."""
+        octave balance, partials, punch, strike, bend) before weighting."""
         e = float(np.sum(y ** 2))
         if not math.isfinite(e) or e < 1e-20:
-            return (1e3,) * 9 if parts else 1e3
+            return (1e3,) * 10 if parts else 1e3
         specs, summed = spectra(y * math.sqrt(self.energy / e))
         high = summed[HIGH_IN_SUM]
         log_err = 0.0
@@ -745,12 +801,23 @@ class Target:
         d = self.punch_windows
         punch_err = float(np.mean(np.abs(density(y)[d] - self.density[d]))) if d.any() else 0.0
         strike_err = self._strike_err(y) if self.strike is not None else 0.0
+        bend_err = self.bend_err(y) if self.bend is not None else 0.0
         if parts:
             return (log_err, mag_err, pitch_err, high_err, tonal_err, balance_err, partial_err, punch_err,
-                    strike_err)
+                    strike_err, bend_err)
         return (log_err + MAG_WEIGHT * mag_err + PITCH_WEIGHT * pitch_err
                 + HIGH_WEIGHT * high_err + TONAL_WEIGHT * tonal_err + BALANCE_WEIGHT * balance_err
-                + PARTIAL_WEIGHT * partial_err + PUNCH_WEIGHT * punch_err + STRIKE_WEIGHT * strike_err)
+                + PARTIAL_WEIGHT * partial_err + PUNCH_WEIGHT * punch_err + STRIKE_WEIGHT * strike_err
+                + BEND_WEIGHT * bend_err)
+
+    def bend_err(self, y: np.ndarray) -> float:
+        """Mean semitones between the bend tracks; a window where the sample has a pitch and
+        the render none (it died away) is a full miss."""
+        f0, want = self.bend
+        got = _bend_track(y, f0)
+        m = np.isfinite(want)
+        err = np.where(np.isfinite(got[m]), np.abs(got[m] - want[m]) * 12.0, 12.0)
+        return float(np.mean(np.minimum(err, 12.0)))
 
     def _strike_err(self, y: np.ndarray) -> float:
         """Semitones between the strike pitches, the first milliseconds counting most."""
@@ -1209,6 +1276,30 @@ def prior_starts(x: np.ndarray, path: str) -> list:
 
 
 # --------------------------------------------------------------------------- search
+def bend_start(p: VoiceParams, target: Target) -> VoiceParams:
+    """p with its pitch envelope alone (a decay sweep, its amount, its time and the pitch it
+    falls to) set to follow the tom's bend: from a click, the search seldom finds a sweep a
+    tenth as deep and ten times as long."""
+    n = min(target.n, int(BEND_MS[-1] / 1000.0 * SR) + BEND_FFT)
+    f0, want = target.bend
+    best, best_err = p, target.bend_err(render(p, n))
+    for amount in BEND_AMOUNTS:
+        for rate in BEND_RATES:
+            q = dataclasses.replace(p, mod_mode=MOD_DECAY, mod_amount=amount, mod_rate=float(rate))
+            for _ in range(2):      # bring the end of the track onto the tom's
+                got = _bend_track(render(q, n), f0)
+                m = np.isfinite(got) & np.isfinite(want)
+                if not m.any():
+                    break
+                k = np.nonzero(m)[0][-1]
+                q = dataclasses.replace(q, osc_freq=float(min(max(q.osc_freq * 2.0 ** (want[k] - got[k]),
+                                                                    20.0), 20000.0)))
+            err = target.bend_err(render(q, n))
+            if err < best_err:
+                best, best_err = q, err
+    return best
+
+
 def cma_run(target: Target, x0, sw: tuple, sigma: float, evals: int, seed: int, popsize=None):
     """(best score, best vector, evaluations) of one CMA-ES run with the switches fixed."""
     opts = {'bounds': [0.0, 1.0], 'maxfevals': max(evals, 1), 'seed': seed, 'verbose': -9,
@@ -1283,6 +1374,7 @@ def fit_one(job: dict) -> dict:
             and strike_jitter(x, strays=False) < STRIKE_JITTER:
         target.strike = strike_track(x)
     target.dist_max = TOM_DIST_MAX if set(job['cats']) & DIST_CAP_CATEGORIES else 1.0
+    target.bend = bend_of(x) if bends(job['cats']) else None
     back = lambda u, sw: decode(u, sw, target.metal_freqs, target.bp_q_max, target.dist_max, target.osc2,
                                 target.osc_max)
     waves = job.get('waves') or waves_for(job['cats'])
@@ -1307,6 +1399,10 @@ def fit_one(job: dict) -> dict:
         sources = {src: [q for p in ps for q in (p, VoiceParams(**{**p.__dict__, **osc2}))]
                    for src, ps in sources.items()}
     cands = [(target.score(p), src, p) for src, ps in sources.items() for p in ps]
+    if target.bend is not None and cands:
+        # the best start with its pitch envelope on the tom's bend
+        p = bend_start(min(cands, key=lambda c: c[0])[2], target)
+        cands.append((target.score(p), 'bend', p))
     if not cands:
         default = metal_starts(VoiceParams(), x, target.metal_freqs, tick=not pair)[0] if metal else VoiceParams()
         cands = [(target.score(default), 'default', default)]
@@ -1314,7 +1410,7 @@ def fit_one(job: dict) -> dict:
 
     # 2. screening: short runs from the best starts of each kind
     others = max(job['screen'] // 2, 1) if job['library'] else job['screen']
-    quota = {'library': job['screen'], 'partials': others, 'prior': others, 'default': 1}
+    quota = {'library': job['screen'], 'partials': others, 'prior': others, 'bend': 1, 'default': 1}
     screened = []
     for src in quota:
         for loss, _, p in pick([c for c in cands if c[1] == src], quota[src]):

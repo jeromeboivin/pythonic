@@ -359,6 +359,39 @@ def test_a_tom_with_a_wobbling_pitch_is_fitted_with_a_sweep(tmp_path, monkeypatc
     assert DrumPatchParser().parse_file(str(out / 'Tom.mtdrum'))['ModMode'] == 'Decay'
 
 
+def bending_tom(**kw):
+    from pythonic.voice import MOD_DECAY
+    return render(VoiceParams(**{'osc_freq': 100.0, 'osc_decay_ms': 400.0, 'osc_mix': 1.0, 'mod_mode': MOD_DECAY,
+                                 'mod_amount': 6.0, 'mod_rate': 500.0, **kw}), 0.5)
+
+
+def test_only_plain_toms_are_scored_on_their_bend():
+    assert F.bends(['tom'])
+    for cats in (['tom', 'perc'], ['bd'], ['sd'], ['perc']):
+        assert not F.bends(cats)
+
+
+def test_a_tom_that_holds_its_pitch_misses_the_bend_of_one_that_falls():
+    tom = bending_tom()
+    target = F.Target(tom)
+    target.bend = F.bend_of(tom)
+    fit = lambda y: np.pad(y, (0, max(target.n - len(y), 0)))[:target.n]
+    assert target.loss(fit(tom), parts=True)[9] < 0.1
+    # a fast sweep (a click) that lands on the same pitch and holds there
+    held = bending_tom(mod_amount=60.0, mod_rate=20.0, osc_freq=float(np.exp2(target.bend[1][-1])))
+    assert target.loss(fit(held), parts=True)[9] > 1.0
+
+
+def test_the_bend_start_follows_the_bend_from_a_click():
+    from pythonic.voice import MOD_DECAY
+    tom = bending_tom()
+    target = F.Target(tom)
+    target.bend = F.bend_of(tom)
+    click = VoiceParams(osc_freq=80.0, osc_decay_ms=400.0, osc_mix=1.0, mod_mode=MOD_DECAY,
+                        mod_amount=80.0, mod_rate=20.0)
+    assert target.bend_err(F.render(F.bend_start(click, target), target.n)) < 0.5
+
+
 def test_a_clap_keeps_the_burst_envelope():
     from pythonic.voice import NENV_MOD
     assert F.noise_envs_for(['clap']) == (NENV_MOD,)
