@@ -527,9 +527,9 @@ def test_a_fitted_oscillator_2_is_written_to_the_patch():
     assert 'Osc2Bal' not in F.patch_dict(VoiceParams(), 'SD', False)
 
 
-def test_a_tom_is_not_scored_on_its_punch():
-    assert F.punch_weight(['tom']) == F.punch_weight(['tom', 'perc']) == 0.0
-    for cats in (['bd'], ['sd'], ['clap'], ['perc']):
+def test_toms_and_snares_are_not_scored_on_their_punch():
+    assert F.punch_weight(['tom']) == F.punch_weight(['tom', 'perc']) == F.punch_weight(['sd']) == 0.0
+    for cats in (['bd'], ['clap'], ['perc'], ['cowbell']):
         assert F.punch_weight(cats) == F.PUNCH_WEIGHT
 
 

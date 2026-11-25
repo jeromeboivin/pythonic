@@ -515,9 +515,10 @@ NOISE_MARGIN = 3.0     # dB over a sample's quietest level in an octave that cou
 NOISE_RANGE = 60.0     # dB under the sample's loudest octave band where its noise floor starts at most
 PARTIAL_WEIGHT = 0.4   # score per dB of partial level difference (metal samples)
 PUNCH_WEIGHT = 1.0     # score per dB of loudness difference re the peak over the first 200 ms
-# On 165 tom pairs judged by ear the punch term chose against the ear: without it (and the
-# bend counting twice as much) the loss sides with the ear on 76% of them, not 70%
-UNPUNCHED_CATEGORIES = {'tom'}     # toms and hand drums
+# On the pairs judged by ear the punch term chose against the ear of toms and snares: without
+# it (and the bend counting twice as much) the loss sides with the ear on 73.5% of 189 tom
+# pairs, not 69.3%, and snares refitted without it won 30 to 21. Kicks without it lost 17 to 26
+UNPUNCHED_CATEGORIES = {'tom', 'sd'}     # toms, hand drums and snares
 # Windows of the punch term (ms after the onset): finer at the strike, where it is heard
 PUNCH_WINDOWS = ((0, 3), (3, 10), (10, 25), (25, 50), (50, 100), (100, 200))
 STRIKE_WEIGHT = 1.0    # score per semitone of strike pitch difference
@@ -739,7 +740,7 @@ class Target:
         self.osc2 = False                  # fit_one adds oscillator 2 to a snare that has two tones
         self.osc_max = math.inf            # fit_one bounds the oscillator on a two-square cowbell
         self.bend = None                   # fit_one gives a plain tom its (pitch, bend track)
-        self.punch_weight = PUNCH_WEIGHT   # and a tom none (punch_weight)
+        self.punch_weight = PUNCH_WEIGHT   # and a tom or a snare none (punch_weight)
 
     def use_metal(self, freqs: tuple):
         """Fit with the metal section on these oscillator frequencies: the render has the
