@@ -515,6 +515,9 @@ NOISE_MARGIN = 3.0     # dB over a sample's quietest level in an octave that cou
 NOISE_RANGE = 60.0     # dB under the sample's loudest octave band where its noise floor starts at most
 PARTIAL_WEIGHT = 0.4   # score per dB of partial level difference (metal samples)
 PUNCH_WEIGHT = 1.0     # score per dB of loudness difference re the peak over the first 200 ms
+# On 165 tom pairs judged by ear the punch term chose against the ear: without it (and the
+# bend counting twice as much) the loss sides with the ear on 76% of them, not 70%
+UNPUNCHED_CATEGORIES = {'tom'}     # toms and hand drums
 # Windows of the punch term (ms after the onset): finer at the strike, where it is heard
 PUNCH_WINDOWS = ((0, 3), (3, 10), (10, 25), (25, 50), (50, 100), (100, 200))
 STRIKE_WEIGHT = 1.0    # score per semitone of strike pitch difference
@@ -527,7 +530,7 @@ STRIKE_JITTER = 0.1    # octaves: a sample whose half cycles stray more from the
 # fine spectra alone, the sweep turned into a click (50-95 st in 20-40 ms) and the pitch
 # held after it. Its bend put back by hand won 13 of 15 by ear (11 of them golden fits)
 BEND_CATEGORIES = {'tom'}          # plain toms: hand drums (tom and percussion) hold a note
-BEND_WEIGHT = 2.0      # score per semitone of difference in the bend
+BEND_WEIGHT = 4.0      # score per semitone of difference in the bend
 BEND_MS = np.array([40.0, 60.0, 80.0, 120.0, 160.0, 220.0, 300.0])  # where it is compared
 BEND_FFT = 2048
 BEND_SPAN = 1.6        # the track follows the loudest peak within this ratio of the body's pitch
@@ -615,6 +618,10 @@ def strike_track(x: np.ndarray):
         return None
     return np.interp(STRIKE_GRID, t, scipy.ndimage.median_filter(f, 3, mode='nearest'),
                      left=np.nan, right=np.nan)
+
+
+def punch_weight(cats) -> float:
+    return 0.0 if set(cats) & UNPUNCHED_CATEGORIES else PUNCH_WEIGHT
 
 
 def bends(cats) -> bool:
@@ -732,6 +739,7 @@ class Target:
         self.osc2 = False                  # fit_one adds oscillator 2 to a snare that has two tones
         self.osc_max = math.inf            # fit_one bounds the oscillator on a two-square cowbell
         self.bend = None                   # fit_one gives a plain tom its (pitch, bend track)
+        self.punch_weight = PUNCH_WEIGHT   # and a tom none (punch_weight)
 
     def use_metal(self, freqs: tuple):
         """Fit with the metal section on these oscillator frequencies: the render has the
@@ -813,7 +821,7 @@ class Target:
                     strike_err, bend_err)
         return (log_err + MAG_WEIGHT * mag_err + PITCH_WEIGHT * pitch_err
                 + HIGH_WEIGHT * high_err + TONAL_WEIGHT * tonal_err + BALANCE_WEIGHT * balance_err
-                + PARTIAL_WEIGHT * partial_err + PUNCH_WEIGHT * punch_err + STRIKE_WEIGHT * strike_err
+                + PARTIAL_WEIGHT * partial_err + self.punch_weight * punch_err + STRIKE_WEIGHT * strike_err
                 + BEND_WEIGHT * bend_err)
 
     def bend_err(self, y: np.ndarray) -> float:
@@ -1381,6 +1389,7 @@ def fit_one(job: dict) -> dict:
         target.strike = strike_track(x)
     target.dist_max = TOM_DIST_MAX if set(job['cats']) & DIST_CAP_CATEGORIES else 1.0
     target.bend = bend_of(x) if bends(job['cats']) else None
+    target.punch_weight = punch_weight(job['cats'])
     back = lambda u, sw: decode(u, sw, target.metal_freqs, target.bp_q_max, target.dist_max, target.osc2,
                                 target.osc_max)
     waves = job.get('waves') or waves_for(job['cats'])
@@ -1412,11 +1421,19 @@ def fit_one(job: dict) -> dict:
     if not cands:
         default = metal_starts(VoiceParams(), x, target.metal_freqs, tick=not pair)[0] if metal else VoiceParams()
         cands = [(target.score(default), 'default', default)]
+    current = None
+    if job.get('start'):
+        # the sample's current fit (--from), its sections off: the classic voice is what is
+        # searched, and the fit can only end as good as it or better
+        p = params_from_patch(DrumPatchParser().parse_file(job['start']))
+        current = VoiceParams(**{**p.__dict__, **PARTIALS_DEFAULTS})
+        cands.append((target.score(current), 'current', current))
     start_loss = min(c[0] for c in cands)
 
     # 2. screening: short runs from the best starts of each kind
     others = max(job['screen'] // 2, 1) if job['library'] else job['screen']
-    quota = {'library': job['screen'], 'partials': others, 'prior': others, 'bend': 1, 'default': 1}
+    quota = {'library': job['screen'], 'partials': others, 'prior': others, 'bend': 1, 'default': 1,
+             'current': 1}
     screened = []
     for src in quota:
         for loss, _, p in pick([c for c in cands if c[1] == src], quota[src]):
@@ -1424,9 +1441,12 @@ def fit_one(job: dict) -> dict:
                               job['screen_evals'], next(seeds))
             screened.append((f, src, back(u, switches_of(p))))
 
-    # 3. long runs from the best screened starts
-    finals = []
-    for _, src, p in pick(screened, job['starts']):
+    # 3. long runs from the best screened starts, and from the current fit whatever its screening
+    finals = [] if current is None else [(target.score(current), 'current', current)]
+    longs = pick(screened, job['starts'])
+    if current is not None and not any(c[1] == 'current' for c in longs):
+        longs += [c for c in screened if c[1] == 'current']
+    for _, src, p in longs:
         f, u = long_run(target, code(p), switches_of(p), job, next(seeds))
         finals.append((f, src, back(u, switches_of(p))))
     best_loss, best_src, best = min(finals, key=lambda c: c[0])
@@ -1670,6 +1690,9 @@ def main() -> None:
     ap.add_argument('--waves', default='',
                     help='oscillator waves a fit may use (comma-separated: ' + ', '.join(WAVE_NAMES)
                          + '; default: no triangle on kicks, toms, claps, rims and cowbells)')
+    ap.add_argument('--from', dest='start_dir', default='',
+                    help='folder of current fits laid out as the output (eval_ab export): each sample '
+                         'is also searched from its own, and ends no worse than it')
     ap.add_argument('--no-partials', action='store_true',
                     help='fit hats and cymbals without the partials section')
     ap.add_argument('--sections', action='store_true',
@@ -1715,7 +1738,10 @@ def main() -> None:
         if key not in libraries:
             libraries[key] = (load_library(pathlib.Path(args.library_dir), cats, args.library, args.seed)
                               if args.library_dir else [])
+        start = pathlib.Path(args.start_dir) / path.relative_to(root).parent / f'{path.stem}.mtdrum' \
+            if args.start_dir else None
         jobs.append({'path': str(path), 'name': path.stem, 'cats': cats, 'library': libraries[key],
+                     'start': str(start) if start and start.is_file() else '',
                      'prior': args.prior, 'screen': args.screen, 'screen_evals': args.screen_evals,
                      'starts': args.starts, 'evals': args.evals, 'restarts': args.restarts,
                      'sigma': args.sigma, 'max_seconds': args.max_seconds, 'peak_db': args.peak_db,

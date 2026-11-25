@@ -525,3 +525,52 @@ def test_a_fitted_oscillator_2_is_written_to_the_patch():
     keys = F.patch_dict(VoiceParams(osc2_balance=0.4, osc2_ratio=1.9), 'SD', False)
     assert keys['Osc2Bal'] == pytest.approx(40.0) and keys['Osc2Ratio'] == pytest.approx(1.9)
     assert 'Osc2Bal' not in F.patch_dict(VoiceParams(), 'SD', False)
+
+
+def test_a_tom_is_not_scored_on_its_punch():
+    assert F.punch_weight(['tom']) == F.punch_weight(['tom', 'perc']) == 0.0
+    for cats in (['bd'], ['sd'], ['clap'], ['perc']):
+        assert F.punch_weight(cats) == F.PUNCH_WEIGHT
+
+
+def test_a_fit_from_the_current_patch_ends_no_worse_than_it(tmp_path):
+    import soundfile as sf
+    from pythonic.voice import MOD_DECAY
+    tom = bending_tom()
+    path = tmp_path / 'Tom.wav'
+    sf.write(path, tom, F.SR)
+    # the patch that made the tom: a cold fit this short never finds it
+    current = VoiceParams(osc_freq=100.0, osc_decay_ms=400.0, osc_mix=1.0, mod_mode=MOD_DECAY,
+                          mod_amount=6.0, mod_rate=500.0)
+    patch = tmp_path / 'Tom.mtdrum'
+    patch.write_text(F.DrumPatchWriter.format_patch(F.patch_dict(current, 'Tom', False)), encoding='utf-8')
+    job = {'path': str(path), 'name': 'Tom', 'cats': ['tom'], 'library': [], 'prior': '', 'screen': 1,
+           'screen_evals': 4, 'starts': 1, 'evals': 8, 'restarts': 0, 'sigma': 0.2, 'max_seconds': 1.0,
+           'peak_db': -1.0, 'seed': 0, 'partials': False}
+    cold = F.fit_one(job)
+    warm = F.fit_one({**job, 'start': str(patch)})
+    x = F.load_target(str(path), 1.0)
+    target = F.Target(x, ended=True)
+    target.bend = F.bend_of(x)
+    target.punch_weight = F.punch_weight(['tom'])
+    assert warm['loss'] <= target.score(F.params_from_patch(F.DrumPatchParser().parse_file(str(patch)))) + 1e-9
+    assert warm['loss'] < cold['loss']
+
+
+def test_the_fitter_starts_each_sample_from_its_current_fit(tmp_path, monkeypatch):
+    import soundfile as sf
+    from pythonic.voice import MOD_DECAY
+    samples, current, out = tmp_path / 'samples' / 'Machine', tmp_path / 'current' / 'Machine', tmp_path / 'out'
+    samples.mkdir(parents=True)
+    current.mkdir(parents=True)
+    sf.write(samples / 'Tom.wav', bending_tom(), F.SR)
+    made_it = VoiceParams(osc_freq=100.0, osc_decay_ms=400.0, osc_mix=1.0, mod_mode=MOD_DECAY,
+                          mod_amount=6.0, mod_rate=500.0)
+    (current / 'Tom.mtdrum').write_text(F.DrumPatchWriter.format_patch(F.patch_dict(made_it, 'Tom', False)),
+                                        encoding='utf-8')
+    monkeypatch.setattr('sys.argv', ['fit_samples.py', str(tmp_path / 'samples'), str(out), '--prior', '',
+                                     '--from', str(tmp_path / 'current'), '--screen', '1', '--screen-evals', '4',
+                                     '--starts', '1', '--evals', '8', '--restarts', '0', '--jobs', '1'])
+    F.main()
+    fit = F.params_from_patch(F.DrumPatchParser().parse_file(str(out / 'Machine' / 'Tom.mtdrum')))
+    assert fit.osc_freq == pytest.approx(100.0, rel=0.05)
