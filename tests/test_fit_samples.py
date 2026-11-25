@@ -365,6 +365,19 @@ def bending_tom(**kw):
                                  'mod_amount': 6.0, 'mod_rate': 500.0, **kw}), 0.5)
 
 
+def test_the_bend_stops_where_the_body_has_died_into_a_rumble():
+    # a tom falling 2 st whose body is gone after 180 ms, under a low rumble: past there its
+    # loudest peak near the body is the edge of the search, not a pitch
+    t = np.arange(int(0.4 * F.SR)) / F.SR
+    f = 150.0 * 2.0 ** (-2.0 / 12.0 * np.minimum(t / 0.3, 1.0))
+    body = np.sin(2 * np.pi * np.cumsum(f) / F.SR) * np.exp(-t / 0.06) * (t < 0.18)
+    x = body + 0.02 * np.sin(2 * np.pi * 38.0 * t)
+    f0, track = F.bend_of(x)
+    late = F.BEND_MS >= 220
+    assert np.isnan(track[late]).all()
+    assert np.isfinite(track[~late]).sum() >= 4
+
+
 def test_only_plain_toms_are_scored_on_their_bend():
     assert F.bends(['tom'])
     for cats in (['tom', 'perc'], ['bd'], ['sd'], ['perc']):

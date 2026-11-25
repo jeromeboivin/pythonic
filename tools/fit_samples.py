@@ -626,22 +626,28 @@ _BEND_WIN = np.hanning(BEND_FFT)
 _BEND_HZ = np.fft.rfftfreq(1 << 15, 1.0 / SR)
 
 
-def _peak_hz(y: np.ndarray, lo: float, hi: float) -> float:
+def _peak_hz(y: np.ndarray, lo: float, hi: float, inside: bool = False) -> float:
+    """Frequency of the loudest bin of y from lo to hi; with inside, NaN when that bin is an
+    edge of the range (the loudest peak lies outside it: no pitch there)."""
     p = np.abs(np.fft.rfft(y * np.hanning(len(y)), 1 << 15)) ** 2
-    sel = (_BEND_HZ >= lo) & (_BEND_HZ <= hi)
-    return float(_BEND_HZ[sel][np.argmax(p[sel])])
+    sel = np.nonzero((_BEND_HZ >= lo) & (_BEND_HZ <= hi))[0]
+    k = int(np.argmax(p[sel]))
+    if inside and k in (0, len(sel) - 1):
+        return math.nan
+    return float(_BEND_HZ[sel[k]])
 
 
 def _bend_track(x: np.ndarray, f0: float) -> np.ndarray:
     """log2 Hz of the loudest peak near f0 in a BEND_FFT window centred on each of BEND_MS
-    (NaN where the window is past the sound or too quiet)."""
+    (NaN where the window is past the sound or too quiet, or where the body has died and
+    the loudest peak near f0 is the edge of the search: a rumble under it, not its pitch)."""
     total = float(np.sum(x ** 2))
     out = np.full(len(BEND_MS), np.nan)
     for i, ms in enumerate(BEND_MS):
         c = int(ms / 1000.0 * SR)
         y = x[max(c - BEND_FFT // 2, 0):c + BEND_FFT // 2]
         if len(y) == BEND_FFT and np.sum(y ** 2) >= total * BEND_QUIET:
-            out[i] = math.log2(_peak_hz(y, f0 / BEND_SPAN, f0 * BEND_SPAN))
+            out[i] = math.log2(_peak_hz(y, f0 / BEND_SPAN, f0 * BEND_SPAN, inside=True))
     return out
 
 
