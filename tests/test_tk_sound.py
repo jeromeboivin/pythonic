@@ -45,7 +45,7 @@ def test_every_sound_widget_has_an_address(app):
     # section, oscillator 2, the noise tail and the partials section (new controls are on the web
     # panel only)
     metal = {s for s in SOUND_SUFFIXES if s.startswith('metal.')} | {'vel.metal'}
-    assert len(metal) == 19
+    assert len(metal) == 20
     osc2 = {s for s in SOUND_SUFFIXES if s.startswith('osc2.')}
     assert osc2 == {'osc2.wave', 'osc2.ratio', 'osc2.decay', 'osc2.balance'}
     partials = {s for s in SOUND_SUFFIXES if s.startswith('partials.')}

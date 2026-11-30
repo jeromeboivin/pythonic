@@ -81,9 +81,10 @@ METAL_PARAMS = {
     'metal_drive': (0.0, 'MetalDrive', '%', 0.0, 1.0),
     'metal_hp_freq': (2000.0, 'MetalHPFreq', ' Hz', 20.0, 16000.0),
     'metal_vel': (0.0, 'MetalVel', '%', 0.0, 2.0),
+    'metal_split': (0.0, 'MetalSplit', '%', 0.0, 1.0),
 }
 METAL_DEFAULTS = {name: spec[0] for name, spec in METAL_PARAMS.items()}
-METAL_PERCENT = {'metal_band1_level', 'metal_band2_level', 'metal_curve', 'metal_drive', 'metal_vel'}
+METAL_PERCENT = {'metal_band1_level', 'metal_band2_level', 'metal_curve', 'metal_drive', 'metal_vel', 'metal_split'}
 METAL_FREQS = tuple(f'metal_freq{i}' for i in range(1, 7))
 METAL_GAIN = 0.6        # a band at level 1 is about as loud (RMS) as the noise at full mix
 
@@ -468,6 +469,7 @@ class VoiceParams:
     metal_drive: float = 0.0            # band saturation, 0..1 (0 = clean)
     metal_hp_freq: float = 2000.0       # Hz
     metal_vel: float = 0.0              # 1.0 == 100 %
+    metal_split: float = 0.0            # 0 every square into both bands .. 1 squares 1-3, 4-6 apart
     # oscillator 2 (off while its balance is 0), see OSC2_PARAMS
     osc2_balance: float = 0.0          # 0..1, 0.5 == both at full
     osc2_ratio: float = 2.0            # of the oscillator's pitch
@@ -639,6 +641,7 @@ class _Derived:
             self.metal_lstep = [1.0 / n for n in times]
             self.metal_curve = min(max(p.metal_curve, 0.0), 1.0)
             self.metal_drive = 20.0 * min(max(p.metal_drive, 0.0), 1.0)
+            self.metal_split = min(max(p.metal_split, 0.0), 1.0)
             self.metal_lvl = [min(max(v, 0.0), 1.0) * METAL_GAIN
                               for v in (p.metal_band1_level, p.metal_band2_level)]
 
@@ -716,6 +719,7 @@ def _pack(d: _Derived):
         p[K.P_M_LSTEP:K.P_M_LSTEP + 2] = d.metal_lstep
         p[K.P_M_CURVE] = d.metal_curve
         p[K.P_M_DRIVE] = d.metal_drive
+        p[K.P_M_SPLIT] = d.metal_split
     if d.section:
         ip[K.IP_PS] = 1
         ip[K.IP_PS_N] = d.ps_n

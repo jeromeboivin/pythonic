@@ -92,6 +92,27 @@ def test_the_decay_curve_blends_exponential_and_linear():
     assert rms(lin, 0.25) > rms(half, 0.25) > rms(exp, 0.25)
 
 
+def test_split_gives_each_band_its_own_squares_so_two_notes_decay_apart():
+    # a cowbell's two notes: squares 1-3 on the lower, 4-6 on the upper; band 1 short, band 2 long
+    notes = {**{f'metal_freq{i}': 540.0 for i in (1, 2, 3)}, **{f'metal_freq{i}': 800.0 for i in (4, 5, 6)}}
+    bands = dict(metal_band1_freq=1000.0, metal_band2_freq=1000.0, metal_band1_q=0.5, metal_band2_q=0.5,
+                 metal_band1_decay_ms=40.0, metal_band2_decay_ms=2000.0, metal_band2_level=1.0)
+
+    def late(split):
+        hz, spec = spectrum(render(metal(metal_split=split, **notes, **bands), n=SR // 2)[SR // 10:])
+        at = lambda f: spec[np.argmin(np.abs(hz - f))]
+        return 20.0 * np.log10(at(540.0) / at(800.0))
+
+    assert late(0.0) == pytest.approx(0.0, abs=3.0)    # both notes through both bands: decay together
+    assert late(1.0) < -40.0                            # the lower note died with band 1
+
+
+def test_split_0_renders_exactly_as_before():
+    p = metal(metal_band2_level=0.5, metal_band2_decay_ms=90.0, **dict(zip(
+        [f'metal_freq{i}' for i in range(1, 7)], BANK_606)))
+    assert np.array_equal(render(p, chunk=128), render(dataclasses.replace(p, metal_split=0.0), chunk=128))
+
+
 def test_drive_fills_the_lows_with_the_products_of_the_partials():
     import scipy.signal
 

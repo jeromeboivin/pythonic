@@ -135,6 +135,8 @@ METAL_SOUND_PARAMS = (
            lambda ch, v: ch.set_metal('metal_curve', v)),
     _ratio('metal.drive', 'metal_drive', lambda ch: ch.metal['metal_drive'],
            lambda ch, v: ch.set_metal('metal_drive', v)),
+    _ratio('metal.split', 'metal_split', lambda ch: ch.metal['metal_split'],
+           lambda ch, v: ch.set_metal('metal_split', v)),
     _metal('metal.hp', 'metal_hp_freq', 'Hz', 'log'),
 )
 

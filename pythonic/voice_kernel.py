@@ -74,7 +74,8 @@ P_O2_RATIO = 78         # its pitch, as a ratio of the oscillator's
 P_O2_Q = 79             # per-sample factor of its decay on top of the oscillator envelope's
 P_O2_OSC = 80           # the oscillator's own gain, of the balance
 P_NT_DCY = 81           # noise tail: per-sample factor of its decay (used only while it sounds)
-NUM_P = 82
+P_M_SPLIT = 82          # metal: 0 every square into both bands .. 1 squares 1-3 into band 1, 4-6 into band 2
+NUM_P = 83
 
 # ---------------------------------------------------------------- int parameters
 IP_WAVE = 0
@@ -643,15 +644,19 @@ def _saturate(u, g):
 @njit(cache=True, nogil=True)
 def _metal_sample(p, fs, ist):
     """One sample of the metal section: six free-running squares into two band-passes,
-    each saturated (drive) then under its own decay envelope, summed into a high-pass. A band
-    envelope blends
-    an exponential decay (-60 dB at the decay time) and a linear one (0 at it) by the curve."""
+    each saturated (drive) then under its own decay envelope, summed into a high-pass. The
+    split takes squares 4-6 out of band 1 and 1-3 out of band 2, so two notes can decay
+    apart. A band envelope blends an exponential decay (-60 dB at the decay time) and a
+    linear one (0 at it) by the curve."""
     st = ist[I_MSTAGE]
     if st == 0:
         return 0.0
     drift = fs[S_DRIFT]
     x = 0.0
+    lo = 0.0
     for i in range(6):
+        if i == 3:
+            lo = x
         dt = p[P_M_INC + i] * drift
         if dt <= 0.0:
             continue
@@ -668,8 +673,11 @@ def _metal_sample(p, fs, ist):
     e1 = x1 * (1.0 - c) + l1 * c
     e2 = x2 * (1.0 - c) + l2 * c
     g = p[P_M_DRIVE]
-    y = (_saturate(_biquad(p, P_M_B1, P_M_A1, x, fs, S_M_Z1), g) * e1 * p[P_M_LVL]
-         + _saturate(_biquad(p, P_M_B2, P_M_A2, x, fs, S_M_Z2), g) * e2 * p[P_M_LVL + 1])
+    sp = p[P_M_SPLIT]
+    u1 = x - sp * (x - lo)  # squares 1-3, plus 4-6 unless split
+    u2 = x - sp * lo        # squares 4-6, plus 1-3 unless split
+    y = (_saturate(_biquad(p, P_M_B1, P_M_A1, u1, fs, S_M_Z1), g) * e1 * p[P_M_LVL]
+         + _saturate(_biquad(p, P_M_B2, P_M_A2, u2, fs, S_M_Z2), g) * e2 * p[P_M_LVL + 1])
     y = _biquad(p, P_M_HB, P_M_HA, y, fs, S_M_ZH) * fs[S_M_VEL]
     if st == 1:
         x1 *= p[P_M_DCY]
