@@ -45,6 +45,12 @@ TONE_DB = 15.0          # a real tone stands at least this far over the running 
 TONE_TWIN_DB = 2.0      # ... and this much more than any peak of noise twins of the sample
 TONE_SHARE_DB = -15.0   # the real tones are kept when together they carry this much of the energy
 CLICK_SHARE = 0.1       # a band gets a click when its body leaves at least this share of its energy
+# A tambourine's jingles ring for 0.1-0.2 s: too short for their tones to stand out more than the
+# strongest peak of a noise twin (12-14 dB over the median there), so most were left to the noise
+# and the fits sounded like a hat. Counted instead, they stand out: over 10 dB the sample has 20 to
+# 51 peaks, its twins 2.5 to 4.5. With a share, a tone passes from the lowest level (in 0.5 dB
+# steps from TONE_SHARE_MIN_DB) where the twins have at most that share of the sample's peaks
+TONE_SHARE_MIN_DB = 8.0
 
 
 
@@ -133,16 +139,31 @@ def _noise_twin(x, seed):
     return y[:len(x)]
 
 
-def real_tones(x, n: int = PARTIALS) -> np.ndarray:
+def _peak_heights(z):
+    """dB over the median of the peaks of z's fine spectrum from 30 Hz to 19 kHz."""
+    f, _, over = _spectrum_over_median(z)
+    pk, _ = signal.find_peaks(over, distance=max(1, int(4 * FINE / SR)))
+    return over[pk[(f[pk] > 30.0) & (f[pk] < 19000.0)]]
+
+
+def real_tones(x, n: int = PARTIALS, share: float = 0.0) -> np.ndarray:
     """(m, 4) partial rows (frequency Hz, level, decay s, phase rad) of x's real tones, from 30 Hz: the peaks standing
-    TONE_DB over the median and TONE_TWIN_DB more than any peak of two noise twins of x;
-    none unless together they carry TONE_SHARE_DB of x's energy."""
-    def top(z):
-        f, _, over = _spectrum_over_median(z)
-        return over[(f > 30.0) & (f < 19000.0)].max()
-    thr = max(TONE_DB, max(top(_noise_twin(x, s)) for s in (1, 2)) + TONE_TWIN_DB)
+    TONE_DB over the median and TONE_TWIN_DB more than any peak of two noise twins of x
+    (with a share, from the lowest level where the twins have at most that share of x's
+    peaks); none unless together they carry TONE_SHARE_DB of x's energy."""
+    twins = [_peak_heights(_noise_twin(x, s)) for s in (1, 2)]
+    thr = max(TONE_DB, max(h.max() for h in twins) + TONE_TWIN_DB)
+    if share > 0.0:
+        own = _peak_heights(x)
+        for level in np.arange(TONE_SHARE_MIN_DB, thr, 0.5):
+            if np.mean([np.sum(h > level) for h in twins]) <= share * max(np.sum(own > level), 1):
+                thr = float(level)
+                break
     f, db, over = _spectrum_over_median(x)
-    pk, _ = signal.find_peaks(over, height=thr, distance=max(1, int(4 * FINE / SR)))
+    # counted, a short hit's peaks closer than its main lobe (4 / its length, Hann) are one tone:
+    # as copies with random phases they cancel
+    apart = max(4.0, 4.0 * SR / min(len(x), SR)) if share > 0.0 else 4.0
+    pk, _ = signal.find_peaks(over, height=thr, distance=max(1, int(apart * FINE / SR)))
     pk = pk[(f[pk] > 30.0) & (f[pk] < 19000.0)]
     pk = pk[np.argsort(-db[pk])][:n]
     freqs = []
@@ -287,13 +308,14 @@ def click_bands(x, cut, fade, y=None) -> np.ndarray:
 
 
 
-def fit(x: np.ndarray, short: bool = False) -> tuple:
+def fit(x: np.ndarray, short: bool = False, share: float = 0.0) -> tuple:
     """(VoiceParams fields of the section, description) for sample x, level 0 dB (the caller
-    sets it); `short`: a short hit, whose tones are its short_tones when it has no real ones."""
+    sets it); `short`: a short hit, whose tones are its short_tones when it has no real ones;
+    `share`: real_tones' share, to count the tones of a short ringing hit."""
     x = x / max(float(np.abs(x).max()), 1e-12)     # a quiet recording would need more level than the knob has
     g = gate(x)
     cut, fade = g if g else (len(x) / SR, CUT_FADE_MS / 1000.0)
-    tones = real_tones(x)
+    tones = real_tones(x, share=share)
     if short and not len(tones):
         tones = short_tones(x)
     y = render_rows(tones, len(x)) if len(tones) else None

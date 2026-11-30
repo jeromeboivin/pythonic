@@ -1554,6 +1554,12 @@ def _fit_length(y: np.ndarray, n: int) -> np.ndarray:
 SECTION_SECONDS = 10.0     # of a sample the partials section is analysed over (it stops at the end)
 
 
+# Shakers and tambourines: their tones are counted against noise twins (fit_partials.real_tones'
+# share); a shaker of pure noise has as many peaks as its twins, and keeps none
+COUNTED_TONE_CATEGORIES = {'shaker'}
+TONE_SHARE = 0.1
+
+
 def fit_section(classic: VoiceParams, path: str, target: 'Target', peak_db: float, cats=()):
     """(classic with the partials section fitted to the sample by analysis over it,
     description): the section peaks at the same peak_db as the classic version; a
@@ -1562,7 +1568,8 @@ def fit_section(classic: VoiceParams, path: str, target: 'Target', peak_db: floa
     base = VoiceParams(**{**classic.__dict__, **PARTIALS_DEFAULTS})
     with_section = lambda fields: render(VoiceParams(**{**base.__dict__, **fields}), target.n)
     x = load_target(path, SECTION_SECONDS)
-    fields, how = fit_partials.fit(x, short=RIM_PAIR <= set(cats))
+    fields, how = fit_partials.fit(x, short=RIM_PAIR <= set(cats),
+                                   share=TONE_SHARE if set(cats) & COUNTED_TONE_CATEGORIES else 0.0)
     if set(cats) & SWELL_CATEGORIES:
         rise = time_to_peak(x)
         if swells(x, fields):

@@ -77,6 +77,25 @@ def test_a_short_rim_gets_its_two_tones():
     assert 'tones' in FP.fit(rim, short=True)[1]
 
 
+def test_a_short_jingle_keeps_its_tones_when_they_are_counted():
+    # 20 jingle tones ringing 60 ms in noise, as a tambourine: one by one they stand out no
+    # more than the strongest peak of noise does, together far more peaks than noise has
+    rng = np.random.default_rng(4)
+    freqs = np.sort(rng.uniform(4000.0, 12000.0, 20))
+    jingles = np.column_stack([freqs, np.full(20, 0.004), np.full(20, 0.06), rng.uniform(-3, 3, 20)])
+    x = render({'partials': format_partials(jingles),
+                'partial_bands': format_bands(bands({k: 0.02 for k in range(18, 30)}, decay=0.08))}, 0.15)
+    found = lambda rows: sum(np.min(np.abs(rows[:, 0] - f)) < 5.0 for f in freqs) if len(rows) else 0
+    assert found(FP.real_tones(x)) <= 10
+    assert found(FP.real_tones(x, share=0.1)) >= 16
+
+
+def test_counted_noise_still_has_no_tones():
+    for seconds in (0.15, 0.8):
+        x = noise({k: 0.01 for k in range(18, 30)}, seconds=seconds, decay=0.08)
+        assert len(FP.real_tones(x, share=0.1)) == 0
+
+
 def test_a_weak_line_in_the_noise_is_left_out():
     x = render({'partials': format_partials(TONES[:1] * [1, 0.004, 1, 1]),
                 'partial_bands': format_bands(bands({k: 0.01 for k in range(18, 30)}))})
