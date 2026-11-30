@@ -261,6 +261,14 @@ METAL_CONTINUOUS = [
     ('metal_drive', 0.0, 1.0, 'linear'),
     ('metal_hp_freq', 20.0, 16000.0, 'log'),
 ]
+# The two notes of a cowbell die apart in most recordings: on the TR-707 the upper one is 20 dB
+# down in 25 ms, the lower one in 95 ms; on the RZ-1, TR-626 and TR-505 it goes either way. Only
+# the TR-808's decay together. The split sends squares 1-3 (the lower note: a bank is sorted)
+# to band 1 and 4-6 to band 2, so each note has its own decay; a cowbell's fit searches it,
+# and starts once on it with each band on its note's measured decay. Refitted so, cowbells won
+# 9 by ear and lost 5; those that took the split (0.3 or more) won 5 of 7, the TR-707's lost
+METAL_SPLIT_CATEGORIES = {'cowbell'}
+METAL_SPLIT = ('metal_split', 0.0, 1.0, 'linear')
 # An analog snare rings at two pitches, the TR-808's at about 175 and 335 Hz, the upper one
 # dying three times as fast and often hitting louder. The oscillator alone holds one of them,
 # and the fits that took the upper one were heard as "wrong tone". A snare whose first 50 ms
@@ -319,17 +327,18 @@ def mod_range(mod_mode: int) -> float:
     return 96.0 if mod_mode == MOD_DECAY else 48.0
 
 
-def controls(metal: bool = False, osc2: bool = False) -> list:
+def controls(metal: bool = False, osc2: bool = False, split: bool = False) -> list:
     """The continuous controls of a vector, in order: the classic voice's, then those of the
-    metal section and of oscillator 2 when the fit has them."""
-    return CONTINUOUS + (METAL_CONTINUOUS if metal else []) + (OSC2_CONTINUOUS if osc2 else [])
+    metal section (and its split) and of oscillator 2 when the fit has them."""
+    return (CONTINUOUS + (METAL_CONTINUOUS + ([METAL_SPLIT] if split else []) if metal else [])
+            + (OSC2_CONTINUOUS if osc2 else []))
 
 
-def encode(p: VoiceParams, metal: bool = False, osc2: bool = False) -> np.ndarray:
-    """Unit-cube vector of the continuous controls of p (and of its metal section and
-    oscillator 2)."""
+def encode(p: VoiceParams, metal: bool = False, osc2: bool = False, split: bool = False) -> np.ndarray:
+    """Unit-cube vector of the continuous controls of p (and of its metal section, its split,
+    and oscillator 2)."""
     u = []
-    for name, lo, hi, scale in controls(metal, osc2):
+    for name, lo, hi, scale in controls(metal, osc2, split and metal):
         v = float(getattr(p, name))
         if not math.isfinite(v):
             v = hi if v > 0 else lo
@@ -353,7 +362,8 @@ METAL_FIXED = {'eq_gain_db': 0.0}
 
 
 def decode(u: np.ndarray, switches: tuple, freqs: tuple = (), bp_q_max: float = NOISE_BP_Q_MAX,
-           dist_max: float = 1.0, osc2: bool = False, osc_max: float = math.inf) -> VoiceParams:
+           dist_max: float = 1.0, osc2: bool = False, osc_max: float = math.inf,
+           split: bool = False) -> VoiceParams:
     """VoiceParams from a unit-cube vector and the (wave, mod mode, filter, env) switches;
     a vector longer than CONTINUOUS (and oscillator 2's controls, with osc2) carries
     the metal section, on the oscillator freqs (and leaves METAL_FIXED as it says)."""
@@ -361,7 +371,7 @@ def decode(u: np.ndarray, switches: tuple, freqs: tuple = (), bp_q_max: float = 
     metal = len(u) - (len(OSC2_CONTINUOUS) if osc2 else 0) > len(CONTINUOUS)
     if metal:
         fields.update(zip(METAL_FREQS, freqs))
-    for x, (name, lo, hi, scale) in zip(np.clip(u, 0.0, 1.0), controls(metal, osc2)):
+    for x, (name, lo, hi, scale) in zip(np.clip(u, 0.0, 1.0), controls(metal, osc2, split and metal)):
         x = float(x)
         if scale == 'log':
             v = lo * (hi / lo) ** x
@@ -739,6 +749,7 @@ class Target:
         self.dist_max = 1.0                # fit_one caps it on toms
         self.osc2 = False                  # fit_one adds oscillator 2 to a snare that has two tones
         self.osc_max = math.inf            # fit_one bounds the oscillator on a two-square cowbell
+        self.split = False                 # fit_one searches the metal split on a cowbell
         self.bend = None                   # fit_one gives a plain tom its (pitch, bend track)
         self.punch_weight = PUNCH_WEIGHT   # and a tom or a snare none (punch_weight)
 
@@ -933,13 +944,15 @@ OSC2_TOP_HZ = 2000.0        # ... and under this: higher, a peak of a snare's fi
 T60 = math.log(1000.0)      # time constants of an exponential to -60 dB, as the engine's decays are set
 
 
-def second_tone(x: np.ndarray, apart: float = OSC2_APART, min_balance: float = OSC2_MIN_BALANCE):
+def second_tone(x: np.ndarray, apart: float = OSC2_APART, min_balance: float = OSC2_MIN_BALANCE,
+                whole: bool = True):
     """Oscillators 1 and 2 of a hit that rings at two pitches: its two strongest
     tones (fit_partials: those of its first 50 ms and its real tones, by energy) under
     OSC2_TOP_HZ and within oscillator 2's ratios, the longer one on oscillator 1.
     {'osc_freq', 'osc_decay_ms', 'osc2_ratio', 'osc2_balance', 'osc2_decay_ms'}, decays
     to -60 dB and the balance setting the two levels at the hit; None for a hit of one tone,
-    or whose upper tone is under min_balance (tones nearer than apart octaves are one)."""
+    or whose upper tone is under min_balance (tones nearer than apart octaves are one; with
+    whole False, a tone a whole number of times the other's pitch is its harmonic)."""
     rows = np.concatenate([fit_partials.short_tones(x), fit_partials.real_tones(x)])
     rows = rows[rows[:, 0] < OSC2_TOP_HZ]
     if len(rows) < 2:
@@ -949,6 +962,9 @@ def second_tone(x: np.ndarray, apart: float = OSC2_APART, min_balance: float = O
     lo, hi = OSC2_CONTINUOUS[1][1:3]
     ratio = rows[:, 0] / rows[a, 0]
     near = (ratio >= lo) & (ratio <= hi) & (np.abs(np.log2(ratio)) > apart)
+    if not whole:
+        r = np.maximum(ratio, 1.0 / ratio)
+        near &= ~((r > 1.5) & (np.abs(r - np.round(r)) < WHOLE_TOL * r))
     if not near.any():
         return None
     b = int(np.argmax(np.where(near, energy, -1.0)))
@@ -976,6 +992,27 @@ COWBELL_CATEGORIES = {'cowbell'}
 COWBELL_SQUARE_MACHINES = {'roland tr-707', 'roland cr-8000', 'roland tr-626', 'casio rz-1'}
 COWBELL_APART = 0.12        # octaves: the TR-707 and TR-626 pairs are 0.21-0.23 apart
 COWBELL_OSC_SPAN = 2.0      # the main oscillator stays under this many times the upper pitch
+WHOLE_TOL = 0.02            # a tone this near a whole number of times another is its harmonic
+
+
+NOTE_DROP_DB = 20.0     # a note's decay is measured to this drop under its peak ...
+NOTE_HOP = 0.005        # ... on its level in 30 ms windows this far apart
+
+
+def note_decays(x: np.ndarray, f1: float, f2: float) -> tuple:
+    """(ms, ms): the time each of two notes takes to fall 60 dB from its peak in the sample,
+    from the time it takes to fall NOTE_DROP_DB (10 ms to 10 s)."""
+    n, h = int(0.03 * SR), int(NOTE_HOP * SR)
+    w = np.hanning(n) * np.exp(-2j * np.pi * np.outer((f1, f2), np.arange(n) / SR))
+    frames = np.lib.stride_tricks.sliding_window_view(np.pad(x, (0, n)), n)[::h]
+    db = 20.0 * np.log10(np.abs(frames @ w.T) + 1e-9)
+    out = []
+    for d in db.T:
+        k = int(np.argmax(d))
+        below = np.flatnonzero(d[k:] < d[k] - NOTE_DROP_DB)
+        t = (below[0] if len(below) else len(d) - k) * NOTE_HOP * 1000.0
+        out.append(min(max(t * 60.0 / NOTE_DROP_DB, 10.0), 10000.0))
+    return tuple(out)
 
 
 def cowbell_pitches(x: np.ndarray, banks=()):
@@ -988,7 +1025,7 @@ def cowbell_pitches(x: np.ndarray, banks=()):
             notes.append(f)
     if len(notes) == 2:
         return notes[0], notes[1]
-    tones = second_tone(x, COWBELL_APART, 0.0)
+    tones = second_tone(x, COWBELL_APART, 0.0, whole=False)
     if tones is None:
         return None
     f1, f2 = tones['osc_freq'], tones['osc_freq'] * tones['osc2_ratio']
@@ -1325,10 +1362,14 @@ def cma_run(target: Target, x0, sw: tuple, sigma: float, evals: int, seed: int, 
     while not es.stop():
         xs = es.ask()
         es.tell(xs, [target.score(decode(x, sw, target.metal_freqs, target.bp_q_max, target.dist_max, target.osc2,
-                                                    target.osc_max))
+                                                    target.osc_max, target.split))
                      for x in xs])
-    if es.result.xbest is None:
-        return float('inf'), np.asarray(x0, float), es.result.evaluations
+    # a run ends no worse than its start: a short one can wander off a good start
+    x0 = np.clip(np.asarray(x0, float), 0.0, 1.0)
+    f0 = target.score(decode(x0, sw, target.metal_freqs, target.bp_q_max, target.dist_max, target.osc2,
+                             target.osc_max, target.split))
+    if es.result.xbest is None or f0 <= es.result.fbest:
+        return f0, x0, es.result.evaluations + 1
     return float(es.result.fbest), np.array(es.result.xbest), es.result.evaluations
 
 
@@ -1374,15 +1415,16 @@ def fit_one(job: dict) -> dict:
         if job.get('cowbell_squares') and set(job['cats']) & COWBELL_CATEGORIES else None
     if pair:
         section = False
-        target.use_metal((pair[0], pair[1], 0.0, 0.0, 0.0, 0.0))
+        target.use_metal((pair[0], 0.0, 0.0, pair[1], 0.0, 0.0))    # a note on each side of the split
         target.osc_max = COWBELL_OSC_SPAN * pair[1]
     else:
         target.use_metal(() if section else metal_fundamentals(x, job.get('banks', ())))
     osc2 = second_tone(x) if set(job['cats']) & OSC2_CATEGORIES and not section else None
     metal = bool(target.metal_freqs)
+    target.split = metal and bool(set(job['cats']) & METAL_SPLIT_CATEGORIES)
     target.osc2 = osc2 is not None
     seeds = itertools.count(job['seed'] + 1)
-    code = lambda p: encode(p, metal, target.osc2)
+    code = lambda p: encode(p, metal, target.osc2, target.split)
     target.bp_q_max = math.inf if set(job['cats']) & FREE_Q_CATEGORIES else NOISE_BP_Q_MAX
     # A kick's sweep with one stray half cycle (a ROM's step, a click) is still a sweep
     if target.strike is None and set(job['cats']) & STRIKE_STRAY_CATEGORIES and target.low_share > 0.5 \
@@ -1392,7 +1434,7 @@ def fit_one(job: dict) -> dict:
     target.bend = bend_of(x) if bends(job['cats']) else None
     target.punch_weight = punch_weight(job['cats'])
     back = lambda u, sw: decode(u, sw, target.metal_freqs, target.bp_q_max, target.dist_max, target.osc2,
-                                target.osc_max)
+                                target.osc_max, target.split)
     waves = job.get('waves') or waves_for(job['cats'])
     envs = noise_envs_for(job['cats'])
     mods = mod_modes_for(job['cats'])
@@ -1415,6 +1457,12 @@ def fit_one(job: dict) -> dict:
         sources = {src: [q for p in ps for q in (p, VoiceParams(**{**p.__dict__, **osc2}))]
                    for src, ps in sources.items()}
     cands = [(target.score(p), src, p) for src, ps in sources.items() for p in ps]
+    if target.split and cands:
+        # the best metal starts split, each band on the decay of its note
+        d1, d2 = note_decays(x, target.metal_freqs[0], target.metal_freqs[3])
+        cands += [(target.score(q), 'split', q) for q in (
+            VoiceParams(**{**c[2].__dict__, 'metal_split': 1.0, 'metal_band1_decay_ms': d1,
+                           'metal_band2_decay_ms': d2}) for c in pick(cands, 3))]
     if target.bend is not None and cands:
         # the best start with its pitch envelope on the tom's bend
         p = bend_start(min(cands, key=lambda c: c[0])[2], target)
@@ -1434,7 +1482,7 @@ def fit_one(job: dict) -> dict:
     # 2. screening: short runs from the best starts of each kind
     others = max(job['screen'] // 2, 1) if job['library'] else job['screen']
     quota = {'library': job['screen'], 'partials': others, 'prior': others, 'bend': 1, 'default': 1,
-             'current': 1}
+             'current': 1, 'split': 2}
     screened = []
     for src in quota:
         for loss, _, p in pick([c for c in cands if c[1] == src], quota[src]):
@@ -1447,10 +1495,22 @@ def fit_one(job: dict) -> dict:
     longs = pick(screened, job['starts'])
     if current is not None and not any(c[1] == 'current' for c in longs):
         longs += [c for c in screened if c[1] == 'current']
+    # and from the best split start: its bands need a long run to settle on the two notes
+    if target.split and not any(c[1] == 'split' for c in longs):
+        longs += pick([c for c in screened if c[1] == 'split'], 1)
     for _, src, p in longs:
         f, u = long_run(target, code(p), switches_of(p), job, next(seeds))
         finals.append((f, src, back(u, switches_of(p))))
     best_loss, best_src, best = min(finals, key=lambda c: c[0])
+    if target.split:
+        # the best fit split, each band on its note's measured decay, polished: from a start,
+        # the split ended at 24.0 where the plain fit reached 22.2, and from the fit at 17.1
+        p = VoiceParams(**{**best.__dict__, 'metal_split': 1.0,
+                           **dict(zip(('metal_band1_decay_ms', 'metal_band2_decay_ms'), note_decays(
+                               x, target.metal_freqs[0], target.metal_freqs[3])))})
+        f, u = long_run(target, code(p), switches_of(p), job, next(seeds))
+        if f < best_loss:
+            best_loss, best_src, best = f, best_src + ' split', back(u, switches_of(p))
 
     # 4. single switch changes
     tried, best_sw = [], switches_of(best)

@@ -68,6 +68,36 @@ def test_a_two_square_cowbell_fit_has_two_squares_and_the_oscillator_under_its_u
     assert freqs[:4] == [0.0] * 4 and freqs[4:] == [pytest.approx(545.0, rel=0.01), pytest.approx(633.0, rel=0.01)]
     assert r['params'].osc_freq <= 2.0 * 633.0 * 1.01
 
+def test_the_decay_of_each_of_two_notes_is_measured():
+    from scipy import signal
+    t = np.arange(int(0.6 * SR)) / SR
+    # -60 dB in 100 ms and in 400 ms
+    bell = (signal.square(2 * np.pi * 545.0 * t) * 1000.0 ** (-t / 0.1)
+            + signal.square(2 * np.pi * 633.0 * t) * 1000.0 ** (-t / 0.4))
+    short, long = F.note_decays(bell, 545.0, 633.0)
+    assert short == pytest.approx(100.0, rel=0.25) and long == pytest.approx(400.0, rel=0.25)
+
+
+def test_a_cowbell_whose_notes_die_apart_is_fitted_with_the_split(tmp_path):
+    import soundfile as sf
+    from scipy import signal
+    t = np.arange(int(0.4 * SR)) / SR
+    bell = (signal.square(2 * np.pi * 545.0 * t) * 1000.0 ** (-t / 0.4)
+            + signal.square(2 * np.pi * 633.0 * t) * 1000.0 ** (-t / 0.06))
+    path = tmp_path / 'Cowbell 01.wav'
+    sf.write(path, bell * 0.4, SR)
+    r = F.fit_one({'path': str(path), 'name': 'Cowbell 01', 'cats': ['cowbell'], 'library': [], 'prior': '',
+                   'screen': 1, 'screen_evals': 20, 'starts': 1, 'evals': 1500, 'restarts': 1, 'sigma': 0.12,
+                   'max_seconds': 1.0, 'peak_db': -1.0, 'seed': 0, 'cowbell_squares': True})
+    p = r['params']
+    assert (p.metal_freq1, p.metal_freq4) == (pytest.approx(545.0, rel=0.01), pytest.approx(633.0, rel=0.01))
+    assert p.metal_split > 0.5
+    # the upper note dies first, as in the sample (without the split both died in 420 ms)
+    y = render(p, 0.4)
+    lo, hi = F.note_decays(y, 545.0, 633.0)
+    assert hi < 0.7 * lo
+
+
 def test_a_cowbell_keeps_its_own_notes_over_a_cymbal_bank_that_holds_them():
     from scipy import signal
     t = np.arange(int(0.5 * SR)) / SR
