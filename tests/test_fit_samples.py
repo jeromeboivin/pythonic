@@ -604,3 +604,13 @@ def test_the_fitter_starts_each_sample_from_its_current_fit(tmp_path, monkeypatc
     F.main()
     fit = F.params_from_patch(F.DrumPatchParser().parse_file(str(out / 'Machine' / 'Tom.mtdrum')))
     assert fit.osc_freq == pytest.approx(100.0, rel=0.05)
+
+
+def test_a_noise_is_at_its_peak_by_the_end_of_the_sample():
+    x = render(VoiceParams(osc_freq=400.0, osc_decay_ms=60.0), 0.15)
+    target = F.Target(x)
+    swell = VoiceParams(osc_freq=400.0, osc_decay_ms=60.0, osc_mix=0.9, noise_attack_ms=1300.0,
+                        noise_decay_ms=3000.0)
+    assert target.bounded(swell).noise_attack_ms == pytest.approx(150.0, abs=1.0)
+    assert target.score(swell) == target.score(target.bounded(swell))
+

@@ -705,6 +705,10 @@ class Target:
         # ROM samples are), so a patch ringing on after it is penalised. ``ended`` is False
         # when --max-seconds cut the sample: it goes on, and is compared only up to the cut.
         self.n = len(x) + (max(len(x) // 2, int(TAIL_SECONDS * SR)) if ended else 0)
+        # A noise fading in past the sample's end swells unheard by the score, after it: two
+        # TR-808 congas came back from -75 dB to -31 dB a second after their 0.15 s ("too long").
+        # Refitted with the noise at its peak by the end, such fits won 9 by ear and lost 1
+        self.noise_attack_max = len(x) / SR * 1000.0 if ended else math.inf
         padded = np.concatenate([x, np.zeros(self.n - len(x))])
         self.energy = float(np.sum(padded ** 2))
         self.specs, summed = spectra(padded)
@@ -857,7 +861,13 @@ class Target:
         return float(np.sum(w * np.minimum(err, 12.0)) / np.sum(w)) if m.any() else 12.0
 
     def score(self, p: VoiceParams) -> float:
-        return self.loss(render(p, self.n))
+        return self.loss(render(self.bounded(p), self.n))
+
+    def bounded(self, p: VoiceParams) -> VoiceParams:
+        """p with its noise at its peak by the sample's end."""
+        if p.noise_attack_ms <= self.noise_attack_max:
+            return p
+        return dataclasses.replace(p, noise_attack_ms=self.noise_attack_max)
 
 
 # --------------------------------------------------------------------------- starts
@@ -1534,6 +1544,7 @@ def fit_one(job: dict) -> dict:
             switched = '+'.join(name for name, a, b in zip(SWITCHES, sw, best_sw) if a != b)
 
     # Level: peak at --peak-db with velocity 127
+    best = target.bounded(best)
     peak = np.abs(render(best, target.n)).max()
     level = job['peak_db'] - 20.0 * math.log10(max(peak, 1e-9))
     best = VoiceParams(**{**best.__dict__, 'level_db': min(max(level, -60.0), 10.0)})
