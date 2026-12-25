@@ -107,6 +107,26 @@ def test_grade_trial_labels_the_original_and_the_fit_worst_score_first(world):
         api.answer({'token': trial['token'], 'grade': 2})
 
 
+def test_a_grade_asked_again_comes_back_with_its_note(world):
+    store, *_ = world
+    api = make_api(store)
+    sample_id, fit_id = store.one('SELECT sample_id, id FROM fits ORDER BY id')
+    rel = store.one('SELECT rel FROM samples WHERE id=?', sample_id)[0]
+    gid = store.run("INSERT INTO grades(sample_id, fit_id, grade, tags, note, orig_side, ts) VALUES(?,?,?,?,?,?,?)",
+                    sample_id, fit_id, 2, '[]', 'not a clap but a snare', 'labelled', 1.0)
+    assert api.summary()['todo_retag'] == 0
+    assert E.request_regrade(store, rel, log=lambda *_: None) == 1
+    assert api.summary()['todo_retag'] == 1
+    t = api.next({'mode': 'grade'})
+    assert t['kind'] == 'retag' and t['grade'] == 2 and t['old_note'] == 'not a clap but a snare'
+    assert {'no clap bursts', 'sounds like a snare'} <= set(api.summary()['tags'])
+    api.answer({'token': t['token'], 'grade': 3, 'tags': ['no clap bursts'], 'note': 'a snare and a rim'})
+    g = store.one('SELECT * FROM grades WHERE id=?', gid)
+    assert (g['grade'], json.loads(g['tags']), g['blind_grade']) == (3, ['no clap bursts'], 2)
+    assert g['note'] == 'a snare and a rim'
+    assert api.summary()['todo_retag'] == 0
+
+
 def test_blind_tags_are_asked_again_with_the_grade_kept(world):
     store, *_ = world
     api = make_api(store)
@@ -494,6 +514,42 @@ def test_the_grading_queue_offers_the_fit_you_preferred(world, tmp_path):
     first = {r['id'] for r in store.q(
         "SELECT f.id FROM fits f JOIN run_fits rf ON rf.fit_id=f.id JOIN runs r ON r.id=rf.run_id AND r.label='first'")}
     assert {r['fit_id'] for r in api._grade_candidates({})} == first
+
+
+def test_every_current_fit_can_be_graded_whatever_made_it_current(world):
+    store, samples, fits, names = world
+    api = make_api(store)
+
+    def wins(sample_id, old, new):
+        E.queue_comparison(store, sample_id, old, new, 'test')
+        t = api.next({'mode': 'compare'})
+        layout = json.loads(store.one('SELECT layout FROM trials WHERE token=?', t['token'])['layout'])
+        api.answer({'token': t['token'], 'choice': 'a' if layout['a'] == 'new' else 'b'})
+
+    t = api.next({'mode': 'grade'})                       # a Good grade makes it golden
+    graded = store.one('SELECT sample_id FROM trials WHERE token=?', t['token'])['sample_id']
+    api.answer({'token': t['token'], 'grade': 3})
+    rel = store.one('SELECT rel FROM samples WHERE id=?', graded)['rel']
+    _, old, beat_golden = new_version(store, rel, 160.0)
+    wins(graded, old, beat_golden)                        # the golden passes on, ungraded
+    other = store.one('SELECT id FROM samples WHERE id!=? ORDER BY id', graded)['id']
+    first = store.one('SELECT * FROM fits WHERE sample_id=? ORDER BY id', other)
+    probe, _ = E.add_fit(store, other, store.path(first['patch_file']), _probe_wav(store), 'probe')
+    wins(other, first['id'], probe)
+    sampled = {r['fit_id'] for r in api._grade_candidates({})}
+    every = {r['fit_id'] for r in api._grade_candidates({'every': '1'})}
+    assert beat_golden not in sampled and probe not in sampled
+    assert {beat_golden, probe} <= every
+    assert every == {E.current_fit(store, r['id']) for r in store.q('SELECT id FROM samples')}
+    t = api.next({'mode': 'grade', 'every': '1'})
+    api.answer({'token': t['token'], 'grade': 2})
+    assert len(api._grade_candidates({'every': '1'})) == len(every) - 1
+
+
+def _probe_wav(store):
+    wav = store.root / 'probe.wav'
+    sf.write(str(wav), np.stack([tone(180.0)] * 2, axis=1), SR, subtype='PCM_24')
+    return wav
 
 
 def test_a_big_instrument_is_sampled_until_its_grades_disagree(tmp_path, monkeypatch):

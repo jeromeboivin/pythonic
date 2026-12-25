@@ -98,7 +98,8 @@ GOLDEN_FROM = 3
 OUTCOMES = ('better', 'same', 'worse', 'both_bad')
 CHOICES = ('a', 'b', 'same', 'both_bad')   # what the listener answers in mode 2
 TAGS = ['too dark', 'too bright', 'pitch low', 'pitch high', 'too short', 'too long', 'robotic',
-        'weak attack', 'too noisy', 'no body', 'wrong tone', 'tonal artifact', 'tail too quiet']
+        'weak attack', 'too noisy', 'no body', 'wrong tone', 'tonal artifact', 'tail too quiet',
+        'no clap bursts', 'sounds like a snare', 'noise too wide', 'noise too narrow']
 REPEAT_RATE = 0.05          # share of the grade trials that silently repeat an earlier one
 REPEAT_AFTER = 20           # graded fits before repeats start
 SAMPLE_PER_INSTRUMENT = 8   # an instrument's fits offered before its grades decide whether to go on
@@ -164,7 +165,7 @@ class Store:
         self.db.executescript(SCHEMA)
         for table, column in (('trials', 'ladder_id INTEGER'), ('trials', 'grade_id INTEGER'),
                               ('grades', 'blind_tags TEXT'), ('grades', 'blind_grade INTEGER'),
-                              ('grades', 'retagged REAL'), ('ladder_items', 'name TEXT'),
+                              ('grades', 'retagged REAL'), ('grades', 'regrade REAL'), ('ladder_items', 'name TEXT'),
                               ('samples', 'flag TEXT'), ('samples', 'flag_source TEXT')):
             if column.split()[0] not in {r[1] for r in self.db.execute(f'PRAGMA table_info({table})')}:
                 self.db.execute(f'ALTER TABLE {table} ADD COLUMN {column}')
@@ -529,6 +530,22 @@ def queue_ladder_picks(store: Store, log=print) -> int:
     return queued
 
 
+def request_regrade(store: Store, only: str, log=print) -> int:
+    """Ask again for the grade and tags of the current fit of each sample whose path contains
+    ``only`` (Original vs fit, the old grade and note shown). Returns how many."""
+    count = 0
+    for r in store.q('SELECT id, rel FROM samples WHERE rel LIKE ? ORDER BY rel', f'%{only}%'):
+        g = store.one('SELECT id FROM grades WHERE sample_id=? AND fit_id=? AND repeat_of IS NULL '
+                      'AND retagged IS NULL ORDER BY id DESC LIMIT 1', r['id'], current_fit(store, r['id']))
+        if g is None:
+            log(f'{r["rel"]}: no grade of its current fit to ask again')
+            continue
+        store.run('UPDATE grades SET regrade=? WHERE id=?', time.time(), g['id'])
+        count += 1
+    log(f'{count} grades to give again in Original vs fit')
+    return count
+
+
 def export_current(store: Store, out, only: str = '', log=print) -> int:
     """Copy the current fit of every sample you have judged (graded, compared or picked on a
     bench) to <out>/<sample path>.mtdrum, its render beside it as .fit.wav, as a fit run lays
@@ -664,7 +681,11 @@ class Api:
 
     def _grade_candidates(self, f: dict) -> list:
         """The current fit (current_fit) of each sample without a golden fit or a mark,
-        when it has no grade yet, sampled per instrument (_sampled)."""
+        when it has no grade yet, sampled per instrument (_sampled); with ``f['every']``, the
+        current fit of every unmarked sample without a grade, however it became current (a
+        golden fit passed on by a pair, a probe that won one), none held back."""
+        if f.get('every'):
+            return self._ungraded(f, every=True)
         return self._sampled(self._ungraded(f))[0]
 
     def _held(self) -> int:
@@ -699,13 +720,15 @@ class Api:
             held += group[n:]
         return offered, held
 
-    def _ungraded(self, f: dict) -> list:
+    def _ungraded(self, f: dict, every: bool = False) -> list:
         sql, args = self._filters(f)
+        if not every:
+            sql = (" AND NOT EXISTS (SELECT 1 FROM golden g WHERE g.sample_id=s.id) AND f.source='register'"
+                   + sql)
         out = []
         for r in self.store.q('SELECT s.id AS sample_id, s.set_name, s.machine, s.rel, f.id AS fit_id, f.score '
                               'FROM samples s JOIN fits f ON f.sample_id=s.id '
-                              'WHERE s.flag IS NULL AND NOT EXISTS (SELECT 1 FROM golden g WHERE g.sample_id=s.id) '
-                              "AND f.source='register'" + sql, *args):
+                              'WHERE s.flag IS NULL' + sql, *args):
             if r['fit_id'] != current_fit(self.store, r['sample_id']):
                 continue
             if self.store.one('SELECT 1 FROM grades WHERE fit_id=? AND repeat_of IS NULL', r['fit_id']):
@@ -741,11 +764,12 @@ class Api:
             return self._next_grade(f)
 
     def _retag_candidates(self, f: dict) -> list:
-        """Grades given blind with tags: the tags could not tell the fit from the original."""
+        """Grades given blind with tags (the tags could not tell the fit from the original), and
+        grades asked again (request_regrade)."""
         sql, args = self._filters(f)
         return self.store.q("SELECT g.id FROM grades g JOIN samples s ON s.id=g.sample_id JOIN fits f ON f.id=g.fit_id "
-                            "WHERE g.repeat_of IS NULL AND g.orig_side IN ('a', 'b') AND g.tags NOT IN ('', '[]') "
-                            'AND g.retagged IS NULL' + sql + ' ORDER BY g.id', *args)
+                            "WHERE g.repeat_of IS NULL AND ((g.orig_side IN ('a', 'b') AND g.tags NOT IN ('', '[]')) "
+                            'OR g.regrade IS NOT NULL) AND g.retagged IS NULL' + sql + ' ORDER BY g.id', *args)
 
     def _next_grade(self, f: dict):
         s = self.store
@@ -1207,6 +1231,8 @@ def main(argv=None) -> None:
     p.add_argument('--label', default='')
     p.add_argument('--jobs', type=int, default=0)
     sub.add_parser('report', help='what the verdicts say')
+    p = sub.add_parser('regrade', help='ask again for the grade and tags of the current fits')
+    p.add_argument('only', nargs='+', help='the samples whose path contains any of these texts')
     p = sub.add_parser('export', help='copy the current fits of the judged samples')
     p.add_argument('out')
     p.add_argument('--only', default='', help='only the samples whose path contains this text')
@@ -1250,6 +1276,9 @@ def main(argv=None) -> None:
                 continue
             make_ladder(store, rows[0]['id'], steps, args.label or 'ladder')
             print(f'ladder queued for {rows[0]["rel"]}')
+    elif args.cmd == 'regrade':
+        for text in args.only:
+            request_regrade(store, text)
     elif args.cmd == 'export':
         export_current(store, args.out, args.only)
     elif args.cmd == 'check':

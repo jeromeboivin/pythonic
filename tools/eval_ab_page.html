@@ -94,6 +94,10 @@ kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-
       <select id="f-machine" aria-label="Machine"></select>
       <select id="f-category" aria-label="Category"></select>
       <select id="f-run" aria-label="Run"></select>
+      <select id="f-scope" aria-label="Which fits" title="Original vs fit: which current fits to grade">
+        <option value="">a few per instrument</option>
+        <option value="every">every current fit</option>
+      </select>
       <select id="f-order" aria-label="Order">
         <option value="score">worst score first</option>
         <option value="random">random</option>
@@ -270,6 +274,7 @@ function toggleTag(t) { tags.has(t) ? tags.delete(t) : tags.add(t); renderTags()
 function filters() {
   const f = {mode, order: $('f-order').value};
   for (const k of ['machine', 'category', 'run']) if ($('f-' + k).value) f[k] = $('f-' + k).value;
+  if ($('f-scope').value) f.every = '1';
   return f;
 }
 async function loadTrial(t) {
@@ -379,7 +384,7 @@ function setMode(m, quiet) {
 
 $('tab-grade').onclick = () => setMode('grade'); $('tab-compare').onclick = () => setMode('compare');
 $('tab-ladder').onclick = () => setMode('ladder');
-for (const k of ['machine', 'category', 'run', 'order']) $('f-' + k).onchange = () => refresh(false);
+for (const k of ['machine', 'category', 'run', 'scope', 'order']) $('f-' + k).onchange = () => refresh(false);
 $('ref').onclick = () => play('ref');
 $('seq').onclick = sequence; $('again').onclick = () => play(lastSlot);
 $('submit').onclick = submit; $('vol').oninput = setVolume; $('flag').onclick = toggleFlag;
