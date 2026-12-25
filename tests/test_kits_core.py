@@ -13,7 +13,7 @@ import pytest
 
 from pythonic.app import AppCore
 from pythonic.app.library import category, drum_type
-from pythonic.factory import MACHINES, PRESETS_DIR
+from pythonic.factory import MACHINES, PRESET_MACHINES, PRESETS_DIR
 from tests.fake_audio import FakeAudioBackend
 from tests.test_preset_io_core import TESTS
 
@@ -96,7 +96,7 @@ def test_the_factory_kits_come_first_then_the_user_kits_by_name(make_core, folde
     core = make_core()
     listing = core.get('kit.list')
     assert [k['id'] for k in listing] == [f'factory:{m}' for m in MACHINES] + ['user:Alpha', 'user:zed']
-    assert listing[3] == {'id': 'factory:909', 'name': '909', 'factory': True}
+    assert listing[MACHINES.index('909')] == {'id': 'factory:909', 'name': '909', 'factory': True}
     assert listing[-1] == {'id': 'user:zed', 'name': 'zed', 'factory': False}
 
 
@@ -211,8 +211,8 @@ def test_the_preset_programs_become_user_kits(make_core, folder):
     core = make_core()
     run(core, 'preset.load', factory='808 Beats')
     result = run(core, 'kit.from_programs')
-    assert result['kits'][:3] == ['808 Beats 1 505', '808 Beats 2 707', '808 Beats 3 808']
-    assert 'user:808 Beats 4 909' in [k['id'] for k in core.get('kit.list')]
+    assert result['kits'][0] == '808 Beats 1 505' and '808 Beats 6 808' in result['kits']
+    assert 'user:808 Beats 6 808' in [k['id'] for k in core.get('kit.list')]
     assert run(core, 'kit.from_programs')['kits'][0] == '808 Beats 1 505 (2)'
 
 
@@ -261,7 +261,7 @@ def test_a_preset_without_a_kit_plays_its_own_sounds(make_core, folder):
 
 def test_a_factory_preset_plays_its_factory_kit(make_core):
     core = make_core()
-    for machine in MACHINES:
+    for machine in PRESET_MACHINES:
         assert json.loads((PRESETS_DIR / f'{machine} Beats.json').read_text())['kit'] == f'factory:{machine}'
     run(core, 'preset.load', factory='909 Beats')
     assert core.get('kit.current') == 'factory:909' and core.get('kit.edited') is False
@@ -347,7 +347,7 @@ def test_a_category_falls_back_on_the_folders():
 def test_the_library_is_sorted_by_category_factory_first(make_core):
     core = make_core()
     library = core.get('drum_patch.library')
-    assert library[0] == ['factory:505 BD', '505 BD', 'BD']
+    assert library[0] == ['factory:505 Kick 01', '505 Kick 01', 'BD']
     order = ['BD', 'SD', 'TOM', 'RIM', 'CLAP', 'CH', 'OH', 'CYM', 'PERC', 'FX', 'OTHER']
     seen = [entry[2] for entry in library]
     assert seen == sorted(seen, key=order.index)
@@ -375,12 +375,12 @@ def test_the_drum_patch_folder_joins_the_library(make_core, tmp_path):
 def test_browsing_the_library_is_one_undo_step_per_channel(make_core):
     core = make_core()
     before = core.get('ch2.name')
-    for patch in ('factory:808 SD', 'factory:909 SD', 'factory:DMX SD'):
+    for patch in ('factory:808 Snare 01', 'factory:505 Snare 01', 'factory:DMX Snare 01'):
         run(core, 'drum_patch.load', library=patch, channel=2, browse=True)
-    assert core.get('ch2.name') == 'DMX SD'
-    run(core, 'drum_patch.load', library='factory:909 BD', channel=1, browse=True)
+    assert core.get('ch2.name') == 'DMX Snare 01'
+    run(core, 'drum_patch.load', library='factory:505 Kick 01', channel=1, browse=True)
     run(core, 'undo')
-    assert core.get('ch1.name') != '909 BD' and core.get('ch2.name') == 'DMX SD'
+    assert core.get('ch1.name') != '505 Kick 01' and core.get('ch2.name') == 'DMX Snare 01'
     run(core, 'undo')
     assert core.get('ch2.name') == before
-    assert 'give a path' in fails(core, 'drum_patch.load', library='factory:909 BD', factory='909 BD')
+    assert 'give a path' in fails(core, 'drum_patch.load', library='factory:505 Kick 01', factory='505 Kick 01')

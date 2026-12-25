@@ -61,11 +61,11 @@ Every drum patch the INST selector steps through: the factory drum patches, then
 _Avoid_: Tone list, browser, sounds
 
 **Factory preset**:
-A read-only preset shipped with Pythonic, one per drum machine (505, 707, 808, 909, DMX, LM2, TR-8): that machine's patterns, playing that machine's factory kit (its programs 1 to 7 hold all seven kits, for the tkinter interface). Saved only as another file.
+A read-only preset shipped with Pythonic: one per drum machine (505, 606, 626, 707, 727, 808, 909, CR-78), the patterns written for that machine on its factory kit, then one per genre (House, Techno, Fast, Downtempo), up to twelve patterns of that style on one factory kit. Its programs 1 to 12 hold all twelve factory kits, for the tkinter interface. Saved only as another file.
 _Avoid_: Demo, template, kit
 
 **Factory drum patch**:
-One channel sound of a factory kit ("909 SD"), or one of the other drum patches fitted to TR-8 samples ("TR-8 Cowbell"), loaded into any channel by name; part of the drum patch library.
+One channel sound of a factory kit ("808 Kick 28"), or one of the other fitted drum patches ("TR-8 Cowbell", "808 Kick 12"), loaded into any channel by name; part of the drum patch library.
 _Avoid_: Tone, sample, factory sound
 
 **Pattern**:

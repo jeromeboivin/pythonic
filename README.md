@@ -316,12 +316,12 @@ MIDI/Key Input
 ## 🎯 Kits and Factory Presets
 
 Kits work as on a TR-8S. A kit (the eight channel sounds under a name) lives
-in a kit library of its own: seven read-only factory kits (505, 707, 808,
-909, DMX, LM2, TR-8) and your user kits (JSON files in the `Kits` folder of
+in a kit library of its own: twelve read-only factory kits (505, 606, 626,
+707, 727, 808, 909, CR-78, CR-8000, DMX, LM2, TR-8) and your user kits (JSON files in the `Kits` folder of
 the preset folder). A preset plays one kit, and a pattern can recall a kit
 when it starts (its menu: recall kit).
 
-- **KIT** turns the display into the kit selector (`KIT 004* FACTORY` / `909`):
+- **KIT** turns the display into the kit selector (`KIT 007* FACTORY` / `909`):
   ◀ ▶, the wheel over the display or the arrow keys step through the kits,
   each playing at once; SHIFT jumps between the factory and user kits.
   Kit 000 is the preset's own sounds.
@@ -336,11 +336,18 @@ when it starts (its menu: recall kit).
   **WRITE** stores them (over your user kit, or as a new one) and saves the
   preset; it also turns an old preset's programs into user kits.
 
-The PRESET menu lists seven read-only factory presets, one per drum machine:
-505, 707, 808, 909, DMX, LM2 and TR-8 Beats. Each plays its machine's kit
-with twelve patterns. The TR-8 kit is made of drum patches fitted to TR-8
-samples with `tools/fit_samples.py` (see below); all 41 of them are factory
-drum patches in the INST library.
+The PRESET menu lists twelve read-only factory presets. Eight are one per
+drum machine (505, 606, 626, 707, 727, 808, 909 and CR-78 Beats): that machine's
+kit with the patterns written for it. Four are one per genre (House, Techno,
+Fast and Downtempo Beats): up to twelve patterns of that style on the 808 or
+909 kit. Each preset plays at one tempo. The machine kits, and the
+CR-8000, DMX and LM2 kits, are drum patches fitted to samples of each machine with
+`tools/fit_samples.py` (see below); a drum not fitted yet plays a stand-in
+from another kit. Every take fitted to the samples of a machine whose fit is
+done is a factory drum patch in the INST library: about 1,500 so far, from
+the 505, 606, 707, 808, 909 (508 takes) and CR-8000, the DMX, LinnDrum, Drumulator, SP-12,
+SP-1200, RZ-1, AirBase 99, DR-55 and DR-110. The TR-8 kit is made of drum
+patches fitted to TR-8 samples; all 41 of them are factory drum patches too.
 
 Pythonic includes 8 built-in drum sounds:
 

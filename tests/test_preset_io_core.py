@@ -415,7 +415,7 @@ def test_loading_a_drum_patch_unmutes_its_channel(make_core, tmp_path):
     assert core.poll(version)['changes']['ch5.mute'] is False
 
     core.set('ch6.mute', True)
-    run(core, 'drum_patch.load', factory='909 BD', channel=6)
+    run(core, 'drum_patch.load', factory='505 Kick 01', channel=6)
     assert core.get('ch6.mute') is False
 
     # the sound comes back on undo, the mute stays off (mutes are not undone)

@@ -304,15 +304,15 @@ def test_a_factory_preset_loads_from_the_menu_and_plays_its_kit(open_panel, real
 
     # ▶ walks the factory presets; a kit switch keeps the patterns
     page.click('#preset-next')
-    page.wait_js("pythonic.store.value('preset.name') === 'DMX Beats'", pump=pump)
+    page.wait_js("pythonic.store.value('preset.name') === 'CR-78 Beats'", pump=pump)
     lanes = [p.to_dict() for p in real_core.pattern_manager.patterns]
     page.click('#kit-button')
-    page.wait_js("pythonic.panel.display.text()[0].startsWith('KIT 005')", pump=pump)
+    page.wait_js("pythonic.panel.display.text()[0].startsWith('KIT 008')", pump=pump)
     page.click('#preset-prev')
     page.click('#preset-prev')
     page.wait_js("pythonic.store.value('kit.current') === 'factory:808'", pump=pump)
-    assert page.js("pythonic.panel.display.text()") == ['KIT 003  FACTORY', '808']
-    assert real_core.get('ch1.name') == '808 BD'
+    assert page.js("pythonic.panel.display.text()") == ['KIT 006  FACTORY', '808']
+    assert real_core.get('ch1.name') == '808 Kick 28'
     assert [p.to_dict() for p in real_core.pattern_manager.patterns] == lanes
 
 
@@ -331,7 +331,7 @@ def test_the_kit_selector_keeps_edits_and_write_stores_a_user_kit(open_panel, re
     page.wait_js("pythonic.store.value('kit.current') === 'factory:909'", pump=pump)
     page.click('#preset-prev')
     page.wait_js("pythonic.store.value('kit.current') === 'factory:808'", pump=pump)
-    page.wait_js("pythonic.panel.display.text()[0] === 'KIT 003* FACTORY'", pump=pump)
+    page.wait_js("pythonic.panel.display.text()[0] === 'KIT 006* FACTORY'", pump=pump)
     assert real_core.get('ch1.osc.decay') == 1500.0
 
     page.click('#write-button')
@@ -348,21 +348,26 @@ def test_the_inst_selector_steps_the_selected_channels_drum_patch(open_panel, re
     page = open_panel(real_core, owns_core=False)
     pump = real_core.backend.stream.pull
     assert finish(real_core, real_core.act('preset.load', factory='808 Beats'))['status'] == 'done'
-    page.click('.strip[data-channel="5"] .chb')  # 808 SD
-    page.wait_js("pythonic.store.value('global.channel') === 5", pump=pump)
+    snare = real_core.get('ch2.name')
+    library = real_core.get('drum_patch.library')
+    sd = [name for _, name, cat in library if cat == 'SD']
+    at = sd.index(snare)
+    first_tom = next(name for _, name, cat in library if cat == 'TOM')
+    page.click('.strip[data-channel="2"] .chb')  # the 808 snare
+    page.wait_js("pythonic.store.value('global.channel') === 2", pump=pump)
     page.click('#inst-button')
-    page.wait_js("pythonic.panel.display.text()[0] === 'INST 5 SD 4/13'", pump=pump)
-    assert page.js("pythonic.panel.display.text()[1]") == '808 SD'
+    page.wait_js(f"pythonic.panel.display.text()[0] === 'INST 2 SD {at + 1}/{len(sd)}'", pump=pump)
+    assert page.js("pythonic.panel.display.text()[1]") == snare.upper()  # the display is in capitals
 
     page.click('#preset-next')
-    page.wait_js("pythonic.store.value('ch5.name') === '909 SD'", pump=pump)
-    assert page.js("pythonic.panel.display.text()") == ['INST 5 SD 5/13', '909 SD']
-    assert real_core.get('ch1.name') == '808 BD'
+    page.wait_js(f"pythonic.store.value('ch2.name') === {json.dumps(sd[at + 1])}", pump=pump)
+    assert page.js("pythonic.panel.display.text()") == [f'INST 2 SD {at + 2}/{len(sd)}', sd[at + 1].upper()]
+    assert real_core.get('ch1.name') == '808 Kick 28'
     # SHIFT: the next category, and one undo step for the whole browse
     page.click('#preset-next', modifiers=Qt.KeyboardModifier.ShiftModifier)
-    page.wait_js("pythonic.store.value('ch5.name') === '505 Tom High'", pump=pump)
+    page.wait_js(f"pythonic.store.value('ch2.name') === {json.dumps(first_tom)}", pump=pump)
     assert finish(real_core, real_core.act('undo'))['status'] == 'done'
-    page.wait_js("pythonic.store.value('ch5.name') === '808 SD'", pump=pump)
+    page.wait_js(f"pythonic.store.value('ch2.name') === {json.dumps(snare)}", pump=pump)
 
 
 def test_export_to_midi_from_the_pattern_menu_writes_the_file(open_panel, real_core, tmp_path):
