@@ -21,6 +21,10 @@ judged by ear on the CR-78, 808, 909 and 606:
   the noise around it at the hit. Each tone's level and decay come from its own envelope
   (the sample heterodyned down to 0 Hz and low-passed), one exponential from its peak on,
   weighted by level; phases are random (drawn the same way for a given sample);
+- a cymbal falls in two stages, a burst that loses some 10 dB in 60-100 ms and then its long
+  ring. One decay for both starts too weak and is too loud around 100 ms ("weak attack" on 8 of
+  14 TR-606 cymbals): with `burst`, each tone takes the ring, and each band the ring as its
+  body and the burst as its click;
 - the bands take what the tones leave of the sample's power. Each engine band carries its
   own band's power: a fit over all bands at once lets neighbours trade power, and the
   noise turns into a row of peaks.
@@ -28,7 +32,7 @@ judged by ear on the CR-78, 808, 909 and 606:
 import math
 
 import numpy as np
-from scipy import ndimage, signal
+from scipy import ndimage, optimize, signal
 
 from pythonic.voice import (PARTIAL_BANDS, format_bands, format_partials, partial_band_edges, partial_band_filters,
                             partial_band_power)
@@ -308,22 +312,126 @@ def click_bands(x, cut, fade, y=None) -> np.ndarray:
 
 
 
-def fit(x: np.ndarray, short: bool = False, share: float = 0.0) -> tuple:
+RING_FROM_DB, RING_TO_DB = -10.0, -45.0     # the ring of a cymbal is read between these levels
+RING_ROOM = 1.5         # a tone or band rings at most this many times as long as the whole sound: free,
+                        # a decay follows the recording's noise floor and lasts seconds
+BURST_MAX_S = 0.15      # longest decay of a burst
+BURST_RANGE_DB = 40.0   # an envelope counts down to this far under its peak
+BURST_POINTS = 28       # windows an envelope is read in, evenly spaced in log time
+
+
+def ring_time(x) -> float:
+    """Decay (s) of x's ring: the longer of one line through its level (10 ms RMS, dB) from
+    RING_FROM_DB to RING_TO_DB under the peak, and one exponential through all of it."""
+    n, step = int(0.010 * SR), int(0.0025 * SR)
+    env = np.sqrt(np.convolve(np.asarray(x, float) ** 2, np.ones(n) / n, 'same'))[::step]
+    env = env[int(np.argmax(env)):]
+    t = np.arange(len(env)) * step / SR
+    _, whole = _decay_fit(env, t)
+    db = 20.0 * np.log10(env / max(env[0], 1e-30) + 1e-9)
+    under = lambda level: int(np.argmax(db < level)) if (db < level).any() else len(db)
+    a, b = under(RING_FROM_DB), under(RING_TO_DB)
+    if b - a < 8:
+        return whole
+    slope = np.polyfit(t[a:b], db[a:b], 1)[0]
+    return max(whole, float(np.clip(-8.686 / slope, 0.002, 8.0))) if slope < 0.0 else whole
+
+
+def two_stage(power, t, longest: float):
+    """(ring level, ring decay s, burst level, burst decay s) of the two exponentials whose sum
+    (they are gains of one noise) squared follows the envelope `power` at the evenly spaced
+    times t, in dB; the ring at most `longest`. None when too little of it is above the floor."""
+    edges = np.unique(np.searchsorted(t, np.r_[0.0, np.geomspace(0.002, max(t[-1], 0.01), BURST_POINTS)]))
+    p = np.array([power[i:j].mean() for i, j in zip(edges, edges[1:])])
+    at = np.array([t[i:j].mean() for i, j in zip(edges, edges[1:])])
+    good = p > p.max(initial=0.0) * 10.0 ** (-BURST_RANGE_DB / 10.0)
+    if good.sum() < 5:
+        return None
+    p, at = p[good], at[good]
+    db = 10.0 * np.log10(p)
+    w = np.sqrt(np.clip((db - db.max() + BURST_RANGE_DB) / BURST_RANGE_DB, 0.05, 1.0))
+    top = 0.5 * math.log(p.max())
+    gain = lambda q: np.exp(q[0] - at * np.exp(-q[1])) + np.exp(q[2] - at * np.exp(-q[3]))
+    miss = lambda q: w * (20.0 * np.log10(gain(q) + 1e-30) - db)
+    shortest, burst_max = 0.0005, min(BURST_MAX_S, longest / 2.0)
+    low = [top - 12.0, math.log(0.002), top - 12.0, math.log(shortest)]
+    high = [top + 3.0, math.log(longest), top + 3.0, math.log(burst_max)]
+    best = None
+    for ring, burst in ((0.6, 0.03), (0.9, 0.06), (0.3, 0.01)):
+        start = [top - 1.2, math.log(longest * ring), top - 0.4, math.log(min(burst, burst_max * 0.8))]
+        r = optimize.least_squares(miss, np.clip(start, np.add(low, 1e-6), np.subtract(high, 1e-6)),
+                                   bounds=(low, high), loss='soft_l1', f_scale=3.0)
+        if best is None or r.cost < best.cost:
+            best = r
+    a, ring, b, burst = np.exp(best.x)
+    return (a, ring, b, burst) if ring >= burst else (b, burst, a, ring)
+
+
+def ring_tones(x, rows, longest: float) -> np.ndarray:
+    """Partial rows with the level and decay of each tone's ring: its burst goes to the bands."""
+    rows = np.array(rows, dtype=float)
+    freqs = rows[:, 0].copy()
+    for i, fq in enumerate(freqs):
+        near = np.min(np.abs(np.delete(freqs, i) - fq)) if len(freqs) > 1 else 200.0
+        a = _envelope(x, fq, float(np.clip(0.45 * near, 12.0, 90.0)))
+        stages = two_stage(a ** 2, np.arange(len(a)) / SR, longest)
+        if stages and stages[1] > 0.02:
+            rows[i, 1:3] = stages[:2]
+    return rows
+
+
+def burst_bands(x, cut, y, longest: float) -> np.ndarray:
+    """click_bands of a sound that falls in two stages: each band's body is its ring and its
+    click its burst, read through the band's own filter on what the partials y leave of x."""
+    kw = dict(fs=SR, nperseg=NOISE_FFT, noverlap=NOISE_FFT - NOISE_HOP)
+    f, _, Zx = signal.stft(x, **kw)
+    edges = partial_band_edges()
+    coef = partial_band_filters(SR, slope=NOISE_SLOPE).reshape(PARTIAL_BANDS, -1, 5)
+    rows = np.zeros((PARTIAL_BANDS, 4))
+    rows[:, 1] = rows[:, 3] = 0.005
+    step = 11                                   # 0.25 ms points
+    last = int(cut * SR / step) + 1
+    smooth = lambda z, ms: np.convolve(z ** 2, np.ones(int(ms * 44.1)) / int(ms * 44.1), 'same')[::step]
+    for b in range(PARTIAL_BANDS):
+        m = (f >= edges[b]) & (f < edges[b + 1])
+        if not m.any() or not coef[b].any():
+            continue
+        sos = np.c_[coef[b][:, :3], np.ones(len(coef[b])), coef[b][:, 3:]]
+        power = smooth(signal.sosfiltfilt(sos, x), 1.0)
+        whole = float(np.sum(power)) * step
+        if whole <= 0.0:
+            continue
+        # envelope units to per-bin power, through the band's energy
+        unit = math.sqrt(float((np.abs(Zx[m]) ** 2).mean(axis=0).sum()) * NOISE_HOP / whole)
+        if y is not None:
+            power = np.maximum(power - smooth(signal.sosfiltfilt(sos, y[:len(x)]), 10.0), 0.02 * power)
+        power = power[:last]
+        stages = two_stage(power, np.arange(len(power)) * step / SR, longest)
+        if stages:
+            rows[b] = (stages[0] * unit, stages[1], stages[2] * unit, stages[3])
+    return rows
+
+
+def fit(x: np.ndarray, short: bool = False, share: float = 0.0, burst: bool = False) -> tuple:
     """(VoiceParams fields of the section, description) for sample x, level 0 dB (the caller
     sets it); `short`: a short hit, whose tones are its short_tones when it has no real ones;
-    `share`: real_tones' share, to count the tones of a short ringing hit."""
+    `share`: real_tones' share, to count the tones of a short ringing hit; `burst`: a sound
+    that falls in two stages (a cymbal)."""
     x = x / max(float(np.abs(x).max()), 1e-12)     # a quiet recording would need more level than the knob has
     g = gate(x)
     cut, fade = g if g else (len(x) / SR, CUT_FADE_MS / 1000.0)
     tones = real_tones(x, share=share)
     if short and not len(tones):
         tones = short_tones(x)
+    longest = RING_ROOM * ring_time(x) if burst else 0.0
+    if burst:
+        tones = ring_tones(x, tones, longest)
     y = render_rows(tones, len(x)) if len(tones) else None
-    bands = engine_bands(click_bands(x, cut, fade, y), NOISE_SLOPE)
+    bands = engine_bands(burst_bands(x, cut, y, longest) if burst else click_bands(x, cut, fade, y), NOISE_SLOPE)
     fields = {'partials': format_partials(tones), 'partial_bands': format_bands(bands),
               'partials_level_db': 0.0, 'partials_tune': 0.0, 'partials_decay': 1.0,
               'partials_cut_ms': cut * 1000.0, 'partials_fade_ms': fade * 1000.0, 'partials_slope': NOISE_SLOPE}
-    return fields, f'{len(tones)} tones' + (', gated' if g else '')
+    return fields, f'{len(tones)} tones' + (', gated' if g else '') + (', two stages' if burst else '')
 
 
 def peak_level_db(fields, render, peak_db: float) -> float:

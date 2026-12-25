@@ -172,6 +172,7 @@ RIM_PAIR = {'perc', 'sd'}
 # A shaker swells into its shake (its loudest 6-45 ms in), where a section starts at its
 # loudest: "sounds like a closed hat". Its section fades in over that time (8 of 9 won)
 SWELL_CATEGORIES = {'shaker'}
+BURST_CATEGORIES = {'cy'}           # fall in two stages, a burst then the ring (fit_partials.burst_bands)
 
 
 def gets_section(cats) -> bool:
@@ -1590,7 +1591,8 @@ def fit_section(classic: VoiceParams, path: str, target: 'Target', peak_db: floa
     with_section = lambda fields: render(VoiceParams(**{**base.__dict__, **fields}), target.n)
     x = load_target(path, SECTION_SECONDS)
     fields, how = fit_partials.fit(x, short=RIM_PAIR <= set(cats),
-                                   share=TONE_SHARE if set(cats) & COUNTED_TONE_CATEGORIES else 0.0)
+                                   share=TONE_SHARE if set(cats) & COUNTED_TONE_CATEGORIES else 0.0,
+                                   burst=bool(set(cats) & BURST_CATEGORIES))
     if set(cats) & SWELL_CATEGORIES:
         rise = time_to_peak(x)
         if swells(x, fields):

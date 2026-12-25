@@ -131,6 +131,41 @@ def test_a_click_at_the_hit_stays_a_click():
     assert 20 * np.log10(np.median(found[18:28, 0]) / 0.01) == pytest.approx(0.0, abs=3.0)
 
 
+def two_stage_noise(seconds=1.2):
+    # as a cymbal: a burst 10 dB over a ring of 0.3 s that dies in 40 ms
+    levels = {k: 0.01 for k in range(18, 30)}
+    return noise(levels, decay=0.3, seconds=seconds, clicks={k: (0.022, 0.04) for k in levels})
+
+
+def test_a_cymbal_keeps_the_burst_over_its_ring():
+    x = two_stage_noise()
+
+    def burst_db(s):
+        rms = lambda a, b: np.sqrt(np.mean(s[int(a * SR):int(b * SR)] ** 2))
+        return 20 * np.log10(rms(0.0, 0.015) / rms(0.15, 0.25))
+    fields, how = FP.fit(x, burst=True)
+    assert 'two stages' in how
+    y = render(fields, seconds=1.2)
+    assert burst_db(y) == pytest.approx(burst_db(x), abs=1.5)
+    rows = parse_bands(fields['partial_bands'])[19:28]
+    assert np.median(rows[:, 1]) == pytest.approx(0.3, rel=0.25)
+    assert np.median(rows[:, 3]) == pytest.approx(0.04, rel=0.4)
+
+
+def test_the_ring_of_a_cymbal_does_not_follow_the_noise_floor():
+    # hiss under the sound made decays of 8 s, tails louder than the sample's
+    x = two_stage_noise() + 1e-5 * np.random.default_rng(3).standard_normal(int(1.2 * SR))
+    fields, _ = FP.fit(x, burst=True)
+    assert FP.ring_time(x) == pytest.approx(0.3, rel=0.3)
+    assert parse_bands(fields['partial_bands'])[:, 1].max() <= FP.RING_ROOM * FP.ring_time(x) * 1.01
+
+
+def test_only_cymbals_are_fitted_in_two_stages():
+    assert F.BURST_CATEGORIES == {'cy'}
+    x = two_stage_noise()
+    assert FP.fit(x)[1] == '0 tones'
+
+
 def test_a_sound_that_holds_then_drops_gets_a_cut_there():
     x = render({'partial_bands': format_bands(bands({k: 0.01 for k in range(20, 30)}, decay=1.0)),
                 'partials_cut_ms': 60.0, 'partials_fade_ms': 20.0}, seconds=0.2)

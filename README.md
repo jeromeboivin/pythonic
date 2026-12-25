@@ -432,7 +432,8 @@ A hi-hat, cymbal, shaker, conga, bongo, timbale, rim, block or clave (by its fol
 or file name) also gets the partials section (a shaker's fades in over its swell,
 and one that swells from silence holds there, then falls as fast as the sample),
 fitted by analysis in a few seconds: noise in 32 bands of 48 dB an octave, each
-band's decay read at about a millisecond and a click per band at the hit; its real
+band's decay read at about a millisecond and a click per band at the hit (a cymbal's
+is its burst: it falls in two stages, a burst then a long ring); its real
 tones as partials (only peaks that stand out more than noise ever does, and only
 when they carry a real share of the sound; a short rim's are the clear peaks of its
 first 50 ms); and a cut where the sound holds then drops away (a gated closed hat),
