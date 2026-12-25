@@ -279,6 +279,12 @@ METAL_SPLIT = ('metal_split', 0.0, 1.0, 'linear')
 # voice with it instead won 9 and lost 10. Its controls are appended to the vector after the
 # metal section's
 OSC2_CATEGORIES = {'sd'}
+# Many TR-808 claps hold a snare's two tones (about 250 Hz and its octave, dying in 120 and 55
+# ms) under the noise: "sounds like a mix of snare and rim shot, the fit has no rim". Such a
+# clap gets oscillator 2 when both its tones are under CLAP_TONES_HZ; above it, the two
+# strongest peaks of a clap are its noise band ringing, not tones. Judged by ear on 11 claps:
+# 6 better, 3 the same, 2 worse
+CLAP_TONES_HZ = 600.0
 OSC2_MIN_BALANCE = 0.3      # the upper tone at least 4.4 dB under the lower one at the hit
 OSC2_CONTINUOUS = [
     ('osc2_balance', 0.0, 1.0, 'linear'),
@@ -1430,6 +1436,10 @@ def fit_one(job: dict) -> dict:
     else:
         target.use_metal(() if section else metal_fundamentals(x, job.get('banks', ())))
     osc2 = second_tone(x) if set(job['cats']) & OSC2_CATEGORIES and not section else None
+    if osc2 is None and 'clap' in job['cats'] and not section:
+        osc2 = second_tone(x)
+        if osc2 and osc2['osc_freq'] * max(osc2['osc2_ratio'], 1.0) >= CLAP_TONES_HZ:
+            osc2 = None
     metal = bool(target.metal_freqs)
     target.split = metal and bool(set(job['cats']) & METAL_SPLIT_CATEGORIES)
     target.osc2 = osc2 is not None

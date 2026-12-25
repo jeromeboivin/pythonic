@@ -614,3 +614,19 @@ def test_a_noise_is_at_its_peak_by_the_end_of_the_sample():
     assert target.bounded(swell).noise_attack_ms == pytest.approx(150.0, abs=1.0)
     assert target.score(swell) == target.score(target.bounded(swell))
 
+
+
+def test_a_clap_holding_a_snares_two_tones_gets_oscillator_2(tmp_path):
+    import soundfile as sf
+    from scipy import signal
+    rng = np.random.default_rng(3)
+    t = np.arange(int(0.3 * SR)) / SR
+    b, a = signal.butter(2, [800.0, 1800.0], 'band', fs=SR)
+    noise = signal.lfilter(b, a, rng.standard_normal(len(t))) * np.exp(-t / 0.08)
+    tones = np.sin(2 * np.pi * 250.0 * t) * np.exp(-t / 0.02) + 0.9 * np.sin(2 * np.pi * 500.0 * t) * np.exp(-t / 0.008)
+    job = {'name': 'HC 808 Clap 01', 'cats': ['clap'], 'library': [], 'prior': '', 'screen': 1, 'screen_evals': 20,
+           'starts': 1, 'evals': 40, 'restarts': 0, 'sigma': 0.2, 'max_seconds': 1.0, 'peak_db': -1.0, 'seed': 0}
+    for name, clap, two in (('snare', noise + tones, True), ('noise', noise, False)):
+        path = tmp_path / f'{name}.wav'
+        sf.write(path, 0.5 * clap / np.abs(clap).max(), SR)
+        assert (F.fit_one({**job, 'path': str(path)})['params'].osc2_balance > 0.0) == two
