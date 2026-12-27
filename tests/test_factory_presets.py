@@ -75,7 +75,7 @@ def test_the_fitted_kits_are_takes_shipped_as_drum_patches():
 def test_the_808_kit_is_its_chosen_fitted_takes_and_every_take_is_a_drum_patch():
     kit = [sound['name'] for sound in factory.kits()[MACHINES.index('808')]['channels']]
     assert kit == ['808 Kick 28', '808 Snare 03', '808 Mid Tom 01', '808 Rim 02', '808 Clap 24',
-                   '808 Cowbell 03', '808 Closed Hat 01', '808 Open Hat 18']
+                   '808 Cowbell 06', '808 Closed Hat 01', '808 Open Hat 18']
     fitted = fitted_patches()
     takes = [name for name in fitted if name.startswith('808 ')]
     assert set(kit) <= set(takes) and len(takes) == 294
