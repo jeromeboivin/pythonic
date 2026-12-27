@@ -133,7 +133,7 @@ from pythonic.preset_manager import (DrumPatchParser, DrumPatchWriter,  # noqa: 
 from pythonic.synthesizer import PythonicSynthesizer  # noqa: E402
 from pythonic.voice import (DrumVoice, FILT_BP, FILT_HP, FILT_LP, METAL_FREQS, MOD_DECAY, MOD_NOISE, MOD_SINE,  # noqa: E402
                             NENV_EXP, NENV_LINEAR, NENV_MOD, VoiceParams, WAVE_SAW, WAVE_SINE, WAVE_TRI,
-                            PARTIALS_DEFAULTS, attack_norm, format_bands, metal_on, params_from_patch, parse_bands,
+                            MAX_PARTIALS, PARTIALS_DEFAULTS, attack_norm, format_bands, metal_on, params_from_patch, parse_bands,
                             partials_on, osc2_on)
 
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -213,6 +213,8 @@ def bands_db(cats) -> float:
     """How far under the analysis a section's noise bands are set for these categories."""
     if 'wood' in cats:
         return WOOD_BANDS_DB
+    if set(cats) & METAL_CATEGORIES:
+        return METAL_BANDS_DB
     return HAND_DRUM_BANDS_DB if SECTION_PAIR <= set(cats) or RIM_PAIR <= set(cats) else 0.0
 
 # Continuous controls: (VoiceParams field, low, high, scale). 'knob' attacks
@@ -1582,6 +1584,26 @@ COUNTED_TONE_CATEGORIES = {'shaker'}
 TONE_SHARE = 0.1
 
 
+# So are those of cymbals and open hats, whose metal is hundreds of tones: over 12 dB a TR-909
+# ride has 330 to 400 peaks and a crash 150 to 200, noise twins none, but the strict threshold
+# and 96 tones left most of them to the noise ("too much noise, not enough metal" on 8 of 8
+# rides, 8 of 10 crashes and 6 of 10 open hats). The bands still take a little of what the
+# tones miss: 3 dB down, the spectrum stands out of its median as much as the sample's
+# (by ear 10 of 10 rides, 10 of 10 crashes and 5 of 10 open hats won, 3 open hats lost)
+METAL_CATEGORIES = {'cy', 'oh'}
+METAL_SHARE = 0.05
+METAL_TONES = MAX_PARTIALS
+METAL_BANDS_DB = -3.0
+METAL_ROOM = 0.5       # of a band's energy, at most, in its tones (fit_partials.cap_tones)
+
+
+def tone_options(cats) -> dict:
+    """How fit_partials.fit looks for the tones of a sample of these categories."""
+    if set(cats) & METAL_CATEGORIES:
+        return {'share': METAL_SHARE, 'most': METAL_TONES, 'room': METAL_ROOM}
+    return {'share': TONE_SHARE} if set(cats) & COUNTED_TONE_CATEGORIES else {}
+
+
 def fit_section(classic: VoiceParams, path: str, target: 'Target', peak_db: float, cats=()):
     """(classic with the partials section fitted to the sample by analysis over it,
     description): the section peaks at the same peak_db as the classic version; a
@@ -1591,8 +1613,7 @@ def fit_section(classic: VoiceParams, path: str, target: 'Target', peak_db: floa
     with_section = lambda fields: render(VoiceParams(**{**base.__dict__, **fields}), target.n)
     x = load_target(path, SECTION_SECONDS)
     fields, how = fit_partials.fit(x, short=RIM_PAIR <= set(cats),
-                                   share=TONE_SHARE if set(cats) & COUNTED_TONE_CATEGORIES else 0.0,
-                                   burst=bool(set(cats) & BURST_CATEGORIES))
+                                   burst=bool(set(cats) & BURST_CATEGORIES), **tone_options(cats))
     if set(cats) & SWELL_CATEGORIES:
         rise = time_to_peak(x)
         if swells(x, fields):

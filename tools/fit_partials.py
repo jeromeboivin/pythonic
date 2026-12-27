@@ -380,6 +380,23 @@ def ring_tones(x, rows, longest: float) -> np.ndarray:
     return rows
 
 
+def cap_tones(x, rows, room: float) -> np.ndarray:
+    """Partial rows turned down, band by band, where together they carry more than `room` of x's
+    energy in the band: close tones each read their neighbours too, and hundreds add up to
+    more than the sample."""
+    rows = np.array(rows, dtype=float)
+    size = 1 << math.ceil(math.log2(max(len(x), 2)))
+    power = lambda z: np.abs(np.fft.rfft(z, size)) ** 2
+    f, own, tones = np.fft.rfftfreq(size, 1.0 / SR), power(x), power(render_rows(rows, len(x)))
+    edges = partial_band_edges()
+    for low, high in zip(edges, edges[1:]):
+        band, inside = (f >= low) & (f < high), (rows[:, 0] >= low) & (rows[:, 0] < high)
+        have, most = float(tones[band].sum()), room * float(own[band].sum())
+        if inside.any() and have > most:
+            rows[inside, 1] *= math.sqrt(most / have)
+    return rows
+
+
 def burst_bands(x, cut, y, longest: float) -> np.ndarray:
     """click_bands of a sound that falls in two stages: each band's body is its ring and its
     click its burst, read through the band's own filter on what the partials y leave of x."""
@@ -412,20 +429,24 @@ def burst_bands(x, cut, y, longest: float) -> np.ndarray:
     return rows
 
 
-def fit(x: np.ndarray, short: bool = False, share: float = 0.0, burst: bool = False) -> tuple:
+def fit(x: np.ndarray, short: bool = False, share: float = 0.0, burst: bool = False, most: int = PARTIALS,
+        room: float = 0.0) -> tuple:
     """(VoiceParams fields of the section, description) for sample x, level 0 dB (the caller
     sets it); `short`: a short hit, whose tones are its short_tones when it has no real ones;
     `share`: real_tones' share, to count the tones of a short ringing hit; `burst`: a sound
-    that falls in two stages (a cymbal)."""
+    that falls in two stages (a cymbal); `most`: at most this many tones; `room`: cap_tones'
+    share of a band's energy, 0 for no cap."""
     x = x / max(float(np.abs(x).max()), 1e-12)     # a quiet recording would need more level than the knob has
     g = gate(x)
     cut, fade = g if g else (len(x) / SR, CUT_FADE_MS / 1000.0)
-    tones = real_tones(x, share=share)
+    tones = real_tones(x, most, share=share)
     if short and not len(tones):
         tones = short_tones(x)
     longest = RING_ROOM * ring_time(x) if burst else 0.0
     if burst:
         tones = ring_tones(x, tones, longest)
+    if room > 0.0 and len(tones):
+        tones = cap_tones(x, tones, room)
     y = render_rows(tones, len(x)) if len(tones) else None
     bands = engine_bands(burst_bands(x, cut, y, longest) if burst else click_bands(x, cut, fade, y), NOISE_SLOPE)
     fields = {'partials': format_partials(tones), 'partial_bands': format_bands(bands),

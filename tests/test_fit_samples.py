@@ -189,6 +189,7 @@ def test_hand_drums_wood_and_rims_get_the_partials_section_but_not_plain_toms():
 def test_wood_hand_drums_and_rims_get_quieter_noise_bands():
     assert F.bands_db(['wood', 'perc']) == F.WOOD_BANDS_DB < F.bands_db(['tom', 'perc']) == F.HAND_DRUM_BANDS_DB < 0.0
     assert F.bands_db(['perc', 'sd']) == F.HAND_DRUM_BANDS_DB
+    assert F.bands_db(['cy']) == F.bands_db(['oh']) == F.METAL_BANDS_DB < 0.0
     assert F.bands_db(['ch']) == F.bands_db(['shaker']) == F.bands_db(['tom']) == 0.0
 
 

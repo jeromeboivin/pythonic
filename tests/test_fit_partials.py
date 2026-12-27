@@ -166,6 +166,34 @@ def test_only_cymbals_are_fitted_in_two_stages():
     assert FP.fit(x)[1] == '0 tones'
 
 
+def test_a_cymbal_keeps_hundreds_of_tones():
+    # 200 tones 80 Hz apart in noise, as a ride: more than a hat's fit keeps
+    rng = np.random.default_rng(6)
+    freqs = 2000.0 + 80.0 * np.arange(200) + rng.uniform(-15.0, 15.0, 200)
+    ride = np.column_stack([freqs, np.full(200, 0.004), np.full(200, 0.4), rng.uniform(-3, 3, 200)])
+    x = render({'partials': format_partials(ride),
+                'partial_bands': format_bands(bands({k: 0.004 for k in range(14, 30)}, decay=0.3))}, 1.0)
+    x = x / np.abs(x).max()
+    found = lambda rows: sum(np.min(np.abs(rows[:, 0] - f)) < 5.0 for f in freqs)
+    options = F.tone_options(['cy'])
+    assert options == F.tone_options(['oh']) and F.tone_options(['ch']) == {}
+    assert found(FP.real_tones(x)) <= FP.PARTIALS
+    fields, _ = FP.fit(x, burst=True, **options)
+    assert found(parse_partials(fields['partials'])) >= 180
+
+
+def test_tones_never_carry_more_than_their_share_of_a_band():
+    x = FP.render_rows(TONES, SR)
+    louder = TONES * [1.0, 2.0, 1.0, 1.0]
+    capped = FP.cap_tones(x, louder, 0.5)
+    assert capped[:, 1] == pytest.approx(TONES[:, 1] * 0.5 ** 0.5, rel=0.05)
+    assert FP.cap_tones(x, TONES * [1.0, 0.5, 1.0, 1.0], 0.5)[:, 1] == pytest.approx(TONES[:, 1] * 0.5)
+
+
+def test_a_noisy_cymbal_gets_no_tones():
+    assert FP.fit(two_stage_noise(), burst=True, **F.tone_options(['cy']))[1].startswith('0 tones')
+
+
 def test_a_sound_that_holds_then_drops_gets_a_cut_there():
     x = render({'partial_bands': format_bands(bands({k: 0.01 for k in range(20, 30)}, decay=1.0)),
                 'partials_cut_ms': 60.0, 'partials_fade_ms': 20.0}, seconds=0.2)
