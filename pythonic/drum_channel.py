@@ -22,6 +22,7 @@ from .reverb import FastStereoReverb
 from .delay import FastStereoDelay, DelayTime
 from .voice import (DrumVoice, METAL_DEFAULTS, METAL_PARAMS, MOD_HOLD_MAX_MS, PARTIALS_DEFAULTS,
                     PARTIALS_PARAMS, PARTIALS_TABLES, OSC2_DEFAULTS, OSC2_PARAMS, TAIL_DEFAULTS, TAIL_PARAMS,
+                    CLICK_DEFAULTS, CLICK_PARAMS,
                     VoiceParams)
 
 
@@ -104,6 +105,9 @@ class DrumChannel:
         # Noise tail (off while its level is 0)
         self.tail = dict(TAIL_DEFAULTS)
 
+        # Click (off while its level is 0)
+        self.click = dict(CLICK_DEFAULTS)
+
         # Partials section (off while both its tables are empty)
         self.partials = dict(PARTIALS_DEFAULTS)
 
@@ -162,6 +166,7 @@ class DrumChannel:
         ovel, nvel, mvel = self.osc_vel_sensitivity, self.noise_vel_sensitivity, self.mod_vel_sensitivity
         osc2 = self.osc2
         tail = self.tail
+        click = self.click
         if mod:
             g = mod.get
             if ModTarget.OSC_FREQUENCY in mod:
@@ -210,6 +215,8 @@ class DrumChannel:
                     osc2['osc2_ratio'] = min(8.0, max(0.25, osc2['osc2_ratio'] + g(ModTarget.OSC2_RATIO)))
             if ModTarget.TAIL_LEVEL in mod:
                 tail = {**tail, 'tail_level': min(1.0, max(0.0, tail['tail_level'] + g(ModTarget.TAIL_LEVEL)))}
+            if ModTarget.CLICK_LEVEL in mod:
+                click = {**click, 'click_level': min(4.0, max(0.0, click['click_level'] + g(ModTarget.CLICK_LEVEL)))}
         return VoiceParams(
             wave=osc.waveform.value,
             osc_freq=float(osc_freq),
@@ -240,6 +247,7 @@ class DrumChannel:
             **self.metal,
             **osc2,
             **tail,
+            **click,
             **self.partials,
         )
 
@@ -493,6 +501,7 @@ class DrumChannel:
             **self.metal,
             **self.osc2,
             **self.tail,
+            **self.click,
             **self.partials,
         }
 
@@ -504,6 +513,11 @@ class DrumChannel:
             return
         lo, hi = OSC2_PARAMS[name][3:]
         self.osc2[name] = float(np.clip(float(value), lo, hi))
+
+    def set_click(self, name: str, value: float):
+        """Set one click parameter (a key of voice.CLICK_PARAMS), clamped to its range."""
+        lo, hi = CLICK_PARAMS[name][3:]
+        self.click[name] = float(np.clip(float(value), lo, hi))
 
     def set_tail(self, name: str, value: float):
         """Set one noise tail parameter (a key of voice.TAIL_PARAMS), clamped to its range."""
@@ -652,6 +666,9 @@ class DrumChannel:
         for name in TAIL_DEFAULTS:
             if name in params:
                 self.set_tail(name, params[name])
+        for name in CLICK_DEFAULTS:
+            if name in params:
+                self.set_click(name, params[name])
         for name in PARTIALS_DEFAULTS:
             if name in params:
                 self.set_partials(name, params[name])

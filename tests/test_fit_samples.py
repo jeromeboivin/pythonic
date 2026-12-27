@@ -631,3 +631,32 @@ def test_a_clap_holding_a_snares_two_tones_gets_oscillator_2(tmp_path):
         path = tmp_path / f'{name}.wav'
         sf.write(path, 0.5 * clap / np.abs(clap).max(), SR)
         assert (F.fit_one({**job, 'path': str(path)})['params'].osc2_balance > 0.0) == two
+
+
+# ---------------------------------------------------------------- the click
+def tom_with_stick(**kw):
+    """A tom with a stick on it: a swept sine under a wide burst of noise."""
+    return VoiceParams(**{**dict(osc_freq=110.0, osc_mix=1.0, mod_amount=4.0, mod_rate=30.0, osc_decay_ms=300.0,
+                                 osc_attack_ms=2.0, distortion=0.0, click_level=0.6, click_freq=3000.0,
+                                 click_q=0.7, click_decay_ms=12.0), **kw})
+
+
+def test_a_missing_stick_is_given_back_at_its_own_level():
+    target = F.Target(render(tom_with_stick(), 0.6))
+    q, how = F.fit_click(tom_with_stick(click_level=0.0), target)
+    assert how.startswith('click')
+    want, got = (F.attack_profile(F.render(p, target.n), target.energy) for p in (tom_with_stick(), q))
+    assert np.abs(want - got).mean() < 2.0
+    assert 0.5 <= q.click_q <= 1.5 + 1e-9
+
+
+def test_a_fit_that_has_its_attack_gets_no_click():
+    plain = tom_with_stick(click_level=0.0)
+    q, how = F.fit_click(plain, F.Target(render(plain, 0.6)))
+    assert how == '' and q == plain
+
+
+def test_a_fitted_click_is_written_to_the_patch():
+    keys = F.patch_dict(tom_with_stick(), 'tom', False)
+    assert keys['ClickLvl'] == pytest.approx(60.0) and keys['ClickFreq'] == 3000.0
+    assert 'ClickLvl' not in F.patch_dict(tom_with_stick(click_level=0.0), 'tom', False)

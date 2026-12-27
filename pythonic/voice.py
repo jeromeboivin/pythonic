@@ -116,6 +116,20 @@ TAIL_PARAMS = {
 TAIL_DEFAULTS = {name: spec[0] for name, spec in TAIL_PARAMS.items()}
 TAIL_PERCENT = {'tail_level'}
 
+# Click: VoiceParams field -> (default, .mtdrum key, unit, minimum, maximum). A short burst of
+# white noise through its own band-pass, decaying from the hit, as the stick on a tom's head
+# over a body the oscillator and noise make. A click at level 1 (100 %) is as loud as the noise at
+# full mix. It is off while its level is 0, and a drum patch that leaves it off has none of
+# these keys
+CLICK_PARAMS = {
+    'click_level': (0.0, 'ClickLvl', '%', 0.0, 4.0),
+    'click_freq': (4000.0, 'ClickFreq', ' Hz', 200.0, 16000.0),    # band-pass centre
+    'click_q': (0.7, 'ClickQ', '', 0.5, 10.0),
+    'click_decay_ms': (8.0, 'ClickDcy', ' ms', 1.0, 100.0),         # -60 dB at it
+}
+CLICK_DEFAULTS = {name: spec[0] for name, spec in CLICK_PARAMS.items()}
+CLICK_PERCENT = {'click_level'}
+
 
 # Partials section: VoiceParams field -> (default, .mtdrum key, unit, minimum, maximum).
 PARTIALS_PARAMS = {
@@ -157,6 +171,12 @@ def tail_on(params) -> bool:
     """True when a VoiceParams or channel-format dict turns the noise tail on."""
     get = params.get if isinstance(params, dict) else lambda k, d: getattr(params, k, d)
     return get('tail_level', 0.0) > 0.0
+
+
+def click_on(params) -> bool:
+    """True when a VoiceParams or channel-format dict turns the click on."""
+    get = params.get if isinstance(params, dict) else lambda k, d: getattr(params, k, d)
+    return get('click_level', 0.0) > 0.0
 
 
 def partials_on(params) -> bool:
@@ -478,6 +498,11 @@ class VoiceParams:
     # noise tail (off while its level is 0), see TAIL_PARAMS
     tail_level: float = 0.0
     tail_decay_ms: float = 500.0
+    # click (off while its level is 0), see CLICK_PARAMS
+    click_level: float = 0.0
+    click_freq: float = 4000.0
+    click_q: float = 0.7
+    click_decay_ms: float = 8.0
     # partials section (off while both tables are empty), see PARTIALS_PARAMS / PARTIALS_TABLES
     partials: str = ''                  # format_partials text
     partial_bands: str = ''             # format_bands text
@@ -521,6 +546,15 @@ class _Derived:
         if self.tail:
             self.tail_level = min(max(p.tail_level, 0.0), 1.0)
             self.tail_c = 1000.0 ** (-1.0 / max(min(max(p.tail_decay_ms, 10.0), 10000.0) / 1000.0 * sr, 1.0))
+        # click: its band-pass (power-normalised as the noise is), level and decay per sample
+        self.click = click_on(p)
+        if self.click:
+            cf = min(max(min(max(p.click_freq, 200.0), 16000.0) * p.pitch_ratio / sr, 1e-4), 2.0 * self.max_inc)
+            ck = 1.0 / min(max(float(p.click_q), 0.5), 10.0)
+            self.ck_b, self.ck_a = svf_tf(svf_coefs(cf, ck), FILT_BP)
+            self.ck_gain = noise_norm(FILT_BP, cf, ck, sr)
+            self.click_level = min(max(p.click_level, 0.0), 4.0)
+            self.click_c = 1000.0 ** (-1.0 / max(min(max(p.click_decay_ms, 1.0), 100.0) / 1000.0 * sr, 1.0))
 
         # pitch modulation
         self.mod_mode = int(p.mod_mode)
@@ -707,6 +741,11 @@ def _pack(d: _Derived):
         p[K.P_O2_Q] = d.osc2_q
     if d.tail:
         p[K.P_NT_DCY] = d.tail_c
+    if d.click:
+        p[K.P_CK_B:K.P_CK_B + 3] = d.ck_b
+        p[K.P_CK_A:K.P_CK_A + 3] = d.ck_a
+        p[K.P_CK_GAIN] = d.ck_gain
+        p[K.P_CK_DCY] = d.click_c
     if d.metal:
         ip[K.IP_METAL] = 1
         p[K.P_M_INC:K.P_M_INC + 6] = d.metal_inc
@@ -830,7 +869,7 @@ class DrumVoice:
     def is_active(self) -> bool:
         # a silent carry (block remainder) is not activity: idle() consumes it as well
         return (self._is[K.I_OSTAGE] != 4 or self._is[K.I_NSTAGE] != 4 or self._is[K.I_MSTAGE] != 0
-                or self._is[K.I_PSTAGE] != 0 or self._is[K.I_NTSTAGE] != 0
+                or self._is[K.I_PSTAGE] != 0 or self._is[K.I_NTSTAGE] != 0 or self._is[K.I_CKSTAGE] != 0
                 or len(self._pending) > 0 or bool(self._is[K.I_EQ_TAIL]) or bool(self._carry.any()))
 
     # ---------------------------------------------------------------- events
@@ -861,6 +900,9 @@ class DrumVoice:
                 if st[K.I_NTSTAGE] == 1:
                     fs[K.S_NT_REL] = -fs[K.S_NT] * self.d.release_slope
                     st[K.I_NTSTAGE] = 2
+                if st[K.I_CKSTAGE] == 1:
+                    fs[K.S_CK_REL] = -fs[K.S_CK] * self.d.release_slope
+                    st[K.I_CKSTAGE] = 2
             else:
                 self._do_trigger(ev[1])
         self._pending = []
@@ -896,6 +938,10 @@ class DrumVoice:
         if d.tail:
             fs[K.S_NT] = noise_vel * d.tail_level
             st[K.I_NTSTAGE] = 1
+        if d.click:
+            fs[K.S_CK] = noise_vel * d.click_level
+            fs[K.S_CK_Z:K.S_CK_Z + 2] = 0.0
+            st[K.I_CKSTAGE] = 1
         if d.metal:
             # free-running oscillators: their phases at a hit are unrelated, but copies of a
             # note stand for one oscillator (a cowbell's two notes fill all six) and start
@@ -1035,6 +1081,7 @@ def params_from_patch(patch: dict, pitch_ratio: float = 1.0, mono: bool = False)
         **metal_from_patch(patch),
         **osc2_from_patch(patch),
         **tail_from_patch(patch),
+        **click_from_patch(patch),
         **partials_from_patch(patch),
     )
 
@@ -1071,6 +1118,16 @@ def tail_from_patch(patch: dict) -> dict:
     for name, (default, key, *_) in TAIL_PARAMS.items():
         v = _num(patch[key], default) if key in patch else default
         out[name] = v / 100.0 if name in TAIL_PERCENT and key in patch else v
+    return out
+
+
+def click_from_patch(patch: dict) -> dict:
+    """Click fields of a parsed .mtdrum / .mtpreset patch (all defaults, so off, when it has
+    none of its keys)."""
+    out = {}
+    for name, (default, key, *_) in CLICK_PARAMS.items():
+        v = _num(patch[key], default) if key in patch else default
+        out[name] = v / 100.0 if name in CLICK_PERCENT and key in patch else v
     return out
 
 

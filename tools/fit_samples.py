@@ -3,7 +3,7 @@ Fit a .mtdrum drum patch to each one-shot WAV in a folder.
 
     venv/bin/python tools/fit_samples.py <samples dir> <output dir> [--wav]
 
-Each sample is matched in four steps:
+Each sample is matched in five steps:
 
 A hat, cymbal, shaker, hand drum or timbale (tom and percussion at once), rim,
 or a block or clave (by its folder or file name) gets the partials section,
@@ -45,6 +45,11 @@ them.
    restarted from its best point with a doubled population (IPOP).
 4. Switches: a short run with each single switch changed; a better one is
    polished with another long run.
+5. Click, on a kick, tom or hand drum without the partials section: when the
+   fit is 7 dB short of the sample from 1 to 3 or 3 to 8 kHz over the first 10 ms, a
+   click at the sample's own level, wide so it is not heard as a note, kept if
+   it brings the attack nearer. --clicks does only this, on the patches already
+   in the output folder.
 
 The score compares the render with the sample after scaling the render to the
 sample's energy, so it ignores loudness; Level is then set so the patch peaks
@@ -134,7 +139,7 @@ from pythonic.synthesizer import PythonicSynthesizer  # noqa: E402
 from pythonic.voice import (DrumVoice, FILT_BP, FILT_HP, FILT_LP, METAL_FREQS, MOD_DECAY, MOD_NOISE, MOD_SINE,  # noqa: E402
                             NENV_EXP, NENV_LINEAR, NENV_MOD, VoiceParams, WAVE_SAW, WAVE_SINE, WAVE_TRI,
                             MAX_PARTIALS, PARTIALS_DEFAULTS, attack_norm, format_bands, metal_on, params_from_patch, parse_bands,
-                            partials_on, osc2_on)
+                            partials_on, osc2_on, click_on)
 
 sys.path.insert(0, str(ROOT / 'tools'))
 import fit_partials  # noqa: E402  (next to this script)
@@ -1556,8 +1561,13 @@ def fit_one(job: dict) -> dict:
             best_loss, best = f, back(u, sw)
             switched = '+'.join(name for name, a, b in zip(SWITCHES, sw, best_sw) if a != b)
 
-    # Level: peak at --peak-db with velocity 127
+    # 5. the stick or beater the one noise source of the voice could not make as well
     best = target.bounded(best)
+    if set(job['cats']) & CLICK_CATEGORIES and not section:
+        best, how = fit_click(best, target)
+        best_loss, switched = target.score(best), ' '.join(filter(None, (switched, how)))
+
+    # Level: peak at --peak-db with velocity 127
     peak = np.abs(render(best, target.n)).max()
     level = job['peak_db'] - 20.0 * math.log10(max(peak, 1e-9))
     best = VoiceParams(**{**best.__dict__, 'level_db': min(max(level, -60.0), 10.0)})
@@ -1671,6 +1681,95 @@ def time_to_peak(x: np.ndarray) -> float:
     return round(float(np.argmax(rms)) / SR * 1000.0, 1)
 
 
+# The stick or beater of a kick, tom or hand drum on the classic voice is a few milliseconds
+# of noise over 1 kHz, but the voice has one noise source, and a fit spends it on the body
+# (a low band-pass that rings with it): the fits heard as weak attacks were 7 to 15 dB short
+# from 1 to 8 kHz over the first 10 ms, the good ones level. The click (CLICK_PARAMS) makes
+# it. By ear a click at the sample's own level won 4 of 4, 5 dB over it 4 of 8, and three of
+# those four losses were narrow bands, heard as a note: so the level is the measured one and
+# the band stays wide
+CLICK_CATEGORIES = {'bd', 'tom'}
+CLICK_BANDS = ((250.0, 1000.0), (1000.0, 3000.0), (3000.0, 8000.0), (8000.0, 16000.0))
+CLICK_WINDOWS_MS = ((0.0, 4.0), (4.0, 10.0), (10.0, 25.0))
+CLICK_FLOOR_DB = -50.0     # re the whole sound: what is under it is not heard
+# A fit this far short from 1 to 3 or from 3 to 8 kHz over the first 10 ms gets a click: of the
+# twelve judged, that holds 7 of the 8 a click won and 1 of the 4 it lost ...
+CLICK_GAP_DB = 7.0
+CLICK_GAIN_DB = 0.5        # ... kept when it brings the attack this much nearer
+CLICK_RANGES = {'click_level': (0.01, 4.0), 'click_freq': (1000.0, 12000.0), 'click_q': (0.5, 1.5),
+                'click_decay_ms': (2.0, 40.0)}
+CLICK_STARTS = ((0.3, 2000.0, 0.7, 15.0), (0.3, 5000.0, 0.7, 8.0))
+
+
+def attack_profile(y: np.ndarray, energy: float) -> np.ndarray:
+    """(bands, windows) dB of y's start in CLICK_BANDS over CLICK_WINDOWS_MS, re energy, no
+    lower than CLICK_FLOOR_DB."""
+    y = np.asarray(y, float)[:int(CLICK_WINDOWS_MS[-1][1] / 1000.0 * SR)]
+    out = np.empty((len(CLICK_BANDS), len(CLICK_WINDOWS_MS)))
+    for i, band in enumerate(CLICK_BANDS):
+        z = scipy.signal.sosfilt(scipy.signal.butter(4, band, 'band', fs=SR, output='sos'), y) ** 2
+        out[i] = [z[int(a / 1000.0 * SR):int(b / 1000.0 * SR)].sum() for a, b in CLICK_WINDOWS_MS]
+    return 10.0 * np.log10(np.maximum(out / max(energy, 1e-30), 10.0 ** (CLICK_FLOOR_DB / 10.0)))
+
+
+def attack_gap(want: np.ndarray, got: np.ndarray) -> float:
+    """dB the profile got is short of want over the first 10 ms, in the shorter of the bands
+    from 1 to 3 and from 3 to 8 kHz."""
+    total = lambda a: 10.0 * np.log10(np.sum(10.0 ** (a[1:3, :2] / 10.0), axis=1))
+    return float(np.max(total(want) - total(got)))
+
+
+def fit_click(p: VoiceParams, target: 'Target'):
+    """(p with the click that brings its attack nearest to the sample's, description), or
+    (p without a click, '') when its attack is not short or a click does not help."""
+    p = dataclasses.replace(p, click_level=0.0)
+    energy = float(np.sum(render(p, target.n) ** 2))
+    want = attack_profile(target.x, target.energy)
+    n = int(CLICK_WINDOWS_MS[-1][1] / 1000.0 * SR)
+    error = lambda q: float(np.mean(np.abs(attack_profile(render(q, n), energy) - want)))
+    gap = attack_gap(want, attack_profile(render(p, n), energy))
+    if gap < CLICK_GAP_DB:
+        return p, ''
+    lo, hi = (np.log([r[k] for r in CLICK_RANGES.values()]) for k in (0, 1))
+    build = lambda u: dataclasses.replace(p, **{name: float(v) for name, v in zip(
+        CLICK_RANGES, np.exp(np.clip(u, lo, hi)))})
+    runs = []
+    for start in CLICK_STARTS:
+        u = np.log(start)
+        simplex = np.vstack([u] + [u + step for step in np.diag([0.7, 0.5, 0.5, -0.6])])
+        runs.append(scipy.optimize.minimize(lambda u: error(build(u)), u, method='Nelder-Mead',
+                                            options={'maxiter': 100, 'initial_simplex': simplex}))
+    best = min(runs, key=lambda r: r.fun)
+    before = error(p)
+    if best.fun > before - CLICK_GAIN_DB:
+        return p, ''
+    q = build(best.x)
+    return q, (f'click {q.click_level * 100.0:.0f} % at {q.click_freq:.0f} Hz, {q.click_decay_ms:.0f} ms '
+               f'(attack {gap:.0f} dB short, error {before:.1f} -> {best.fun:.1f} dB)')
+
+
+def set_level(p: VoiceParams, target: 'Target', peak_db: float) -> VoiceParams:
+    """p with its level set so it peaks at peak_db at velocity 127."""
+    peak = np.abs(render(p, target.n)).max()
+    level = p.level_db + peak_db - 20.0 * math.log10(max(peak, 1e-9))
+    return dataclasses.replace(p, level_db=min(max(level, -60.0), 10.0))
+
+
+def click_one(job: dict) -> dict:
+    """Refit only the click of an existing patch, the rest of it kept."""
+    t0 = time.time()
+    x = load_target(job['path'], job['max_seconds'])
+    target = Target(x, ended=len(x) < int(job['max_seconds'] * SR))
+    p = params_from_patch(DrumPatchParser().parse_file(job['patch']))
+    start, how = target.score(p), 'its section has the attack'
+    if not partials_on(p):
+        p, how = fit_click(p, target)
+        p = set_level(p, target, job['peak_db']) if how else p
+    return {'path': job['path'], 'name': job['name'], 'cats': job['cats'], 'params': p,
+            'start_loss': start, 'loss': target.score(p), 'source': how or 'no click',
+            'seconds': time.time() - t0, 'target': target.x, 'n': target.n}
+
+
 def section_one(job: dict) -> dict:
     """Refit only the partials section of an existing patch, its classic version kept."""
     t0 = time.time()
@@ -1722,6 +1821,7 @@ def patch_dict(p: VoiceParams, name: str, choke: bool) -> dict:
         'ModVel': 0.0,
         **(DrumPatchWriter.metal_keys({**p.__dict__, 'metal_vel': 0.25}) if metal_on(p) else {}),
         **(DrumPatchWriter.osc2_keys(p.__dict__) if osc2_on(p) else {}),
+        **(DrumPatchWriter.click_keys(p.__dict__) if click_on(p) else {}),
         **(DrumPatchWriter.partials_keys({**p.__dict__, 'partials_vel': 0.25}) if partials_on(p) else {}),
     }
 
@@ -1810,6 +1910,9 @@ def main() -> None:
     ap.add_argument('--sections', action='store_true',
                     help='only refit the partials section of the hats and cymbals already in the output '
                          'folder, their classic version kept (minutes instead of hours)')
+    ap.add_argument('--clicks', action='store_true',
+                    help='only refit the click of the kicks, toms and hand drums already in the output '
+                         'folder, the rest of the patch kept (seconds each)')
     ap.add_argument('--previews', action='store_true',
                     help='only write the .fit.wav of the patches already in the output folder (no fitting)')
     args = ap.parse_args()
@@ -1840,9 +1943,9 @@ def main() -> None:
     libraries, jobs = {}, []
     for path in paths:
         cats = categories_for(path, root)
-        if args.sections:
+        if args.sections or args.clicks:
             patch = out / path.relative_to(root).parent / f'{path.stem}.mtdrum'
-            if gets_section(cats) and patch.is_file():
+            if (set(cats) & CLICK_CATEGORIES if args.clicks else gets_section(cats)) and patch.is_file():
                 jobs.append({'path': str(path), 'name': path.stem, 'cats': cats, 'patch': str(patch),
                              'max_seconds': args.max_seconds, 'peak_db': args.peak_db})
             continue
@@ -1859,8 +1962,8 @@ def main() -> None:
                      'sigma': args.sigma, 'max_seconds': args.max_seconds, 'peak_db': args.peak_db,
                      'seed': args.seed, 'partials': not args.no_partials, 'waves': waves,
                      'cowbell_squares': bool({d.lower() for d in path.parts[:-1]} & COWBELL_SQUARE_MACHINES)})
-    if args.sections:
-        print(f'{len(jobs)} sections to refit, {args.jobs} jobs', flush=True)
+    if args.sections or args.clicks:
+        print(f'{len(jobs)} {"clicks" if args.clicks else "sections"} to refit, {args.jobs} jobs', flush=True)
     else:
         # a short hit borrows the banks of the long samples of its own kind (a cowbell's two
         # notes, not a cymbal's six)
@@ -1875,7 +1978,7 @@ def main() -> None:
 
     rows = []
     with concurrent.futures.ProcessPoolExecutor(max_workers=args.jobs) as pool:
-        futures = {pool.submit(section_one if args.sections else fit_one, job): job for job in jobs}
+        futures = {pool.submit(click_one if args.clicks else section_one if args.sections else fit_one, job): job for job in jobs}
         for fut in concurrent.futures.as_completed(futures):
             job = futures[fut]
             try:

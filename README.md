@@ -19,6 +19,7 @@ Perfect for producers, sound designers, and developers interested in audio synth
   - Stereo width control
   - Exponential, Linear, and Modulated envelope modes
   - Noise tail (optional): a second envelope on the same filtered noise, with its own level and decay from the hit, for the room after a clap's bursts; off while its level is 0 (written to a drum patch only when used), and the PO-32 transfer leaves it out
+  - Click (optional): a short burst of its own band-passed noise at the hit, with a level, frequency, Q and decay, for the stick or beater over a drum's body; off while its level is 0 (written to a drum patch only when used), and the PO-32 transfer leaves it out
 - **Metal Section** (optional, for cymbals, hi-hats and cowbells)
   - Six free-running square-wave oscillators, each with its own frequency, plus a tune
   - Two band-pass filters, each with its own Q, drive (an asymmetric saturation), decay and level, then a high-pass
@@ -454,7 +455,10 @@ the longest samples of the folder and shared with the short ones of the same
 machine. A snare that rings at two pitches, as an analog one does, its upper tone
 no more than about 4 dB under the lower one at the hit, gets oscillator 2, started
 at the ratio, balance and decays measured on the two tones. So does a clap that
-holds a snare's two tones, both under 600 Hz.
+holds a snare's two tones, both under 600 Hz. A kick, tom or hand drum on the classic
+voice whose attack comes out 7 dB short from 1 to 3 or 3 to 8 kHz gets the click, at the
+sample's own level, when it brings the attack nearer (`--clicks` refits only the
+click of the patches already in the output folder).
 
 Samples are trimmed to their hit, past any near-silent lead-in before it (a
 recording's noise, or the few milliseconds of silence many captures start with). Level is set so every patch peaks at

@@ -35,6 +35,7 @@ export const MOD_TARGETS = {
   osc2_balance: 'osc2.balance',
   osc2_ratio: 'osc2.ratio',
   tail_level: 'noise.tail_level',
+  click_level: 'click.level',
 };
 
 /** Global mod targets -> their addresses (any channel may aim at them). */
@@ -52,7 +53,7 @@ export const TARGET_LABELS = [
   'pitch_semitones', 'noise_filter_freq', 'noise_filter_q', 'noise_attack', 'noise_decay',
   'osc_noise_mix', 'level_db', 'pan', 'distortion', 'eq_frequency', 'eq_gain_db', 'vintage_amount',
   'reverb_decay', 'reverb_mix', 'reverb_width', 'delay_feedback', 'delay_mix', 'osc_vel_sensitivity',
-  'noise_vel_sensitivity', 'mod_vel_sensitivity', 'osc2_balance', 'osc2_ratio', 'tail_level',
+  'noise_vel_sensitivity', 'mod_vel_sensitivity', 'osc2_balance', 'osc2_ratio', 'tail_level', 'click_level',
   'master_volume', 'morph',
 ];
 
@@ -66,6 +67,7 @@ const TARGET_NAMES = {
   reverb_decay: 'rvb time', reverb_mix: 'rvb mix', reverb_width: 'rvb wide', delay_feedback: 'dly fdbk',
   delay_mix: 'dly mix', osc_vel_sensitivity: 'osc vel', noise_vel_sensitivity: 'noise vel',
   mod_vel_sensitivity: 'mod vel', osc2_balance: 'osc bal', osc2_ratio: 'osc2 ratio', tail_level: 'tail lvl',
+  click_level: 'click lvl',
   master_volume: 'master', morph: 'morph',
 };
 

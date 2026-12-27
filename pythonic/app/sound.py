@@ -21,7 +21,7 @@ from pythonic.delay import DelayTime
 from pythonic.lfo import LFOPolarity, LFORetrigger, LFOWaveform, ModTarget, SyncDivision
 from pythonic.noise import NoiseEnvelopeMode, NoiseFilterMode
 from pythonic.oscillator import PitchModMode, WaveformType
-from pythonic.voice import METAL_PARAMS, MOD_HOLD_MAX_MS, PARTIALS_PARAMS, OSC2_PARAMS, TAIL_PARAMS
+from pythonic.voice import METAL_PARAMS, MOD_HOLD_MAX_MS, PARTIALS_PARAMS, OSC2_PARAMS, TAIL_PARAMS, CLICK_PARAMS
 
 
 @dataclass(frozen=True)
@@ -117,6 +117,13 @@ def _metal(suffix, name, unit, curve='linear'):
     lo, hi = METAL_PARAMS[name][3:]
     return _number(suffix, name, lambda ch: ch.metal[name],
                    lambda ch, v: ch.set_metal(name, v), lo, hi, unit, curve)
+
+
+def _click(suffix, name, unit, curve='linear'):
+    """One click parameter (a VoiceParams field of voice.CLICK_PARAMS)."""
+    lo, hi = CLICK_PARAMS[name][3:]
+    return _number(suffix, name, lambda ch: ch.click[name],
+                   lambda ch, v: ch.set_click(name, v), lo, hi, unit, curve)
 
 
 # Metal section: six square oscillators, two band-passes each with a decay and a
@@ -226,6 +233,11 @@ SOUND_PARAMS = tuple([
            lambda ch, v: ch.set_tail('tail_level', v)),
     _number('noise.tail_decay', 'tail_decay_ms', lambda ch: ch.tail['tail_decay_ms'],
             lambda ch, v: ch.set_tail('tail_decay_ms', v), *TAIL_PARAMS['tail_decay_ms'][3:], 'ms', 'log'),
+    # the click (off while its level is 0)
+    _click('click.level', 'click_level', 'ratio'),
+    _click('click.freq', 'click_freq', 'Hz', 'log'),
+    _click('click.q', 'click_q', '', 'log'),
+    _click('click.decay', 'click_decay_ms', 'ms', 'log'),
     *PARTIALS_SOUND_PARAMS,
     # Mixing (1 = all oscillator, 0 = all noise)
     _ratio('mix.osc_noise', 'osc_noise_mix', lambda ch: ch.osc_noise_mix,

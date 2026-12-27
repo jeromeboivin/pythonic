@@ -317,6 +317,8 @@ px-switch .other {
 .sec-metal { padding-left: 2px; padding-right: 2px; }
 .sec-metal .r { gap: 0; }
 .rack .sec-metal px-knob { min-width: 24px; }
+.sec-noise .r:has([data-suffix^="click."]) { gap: 0; }
+.rack [data-suffix^="click."] { min-width: 24px; }
 .sec-metal.off px-knob:not([data-suffix$="_level"]) { opacity: .45; }
 px-switch.off { opacity: .45; }
 .rack .sec-vel px-fader .track { margin: 9px 6px; }

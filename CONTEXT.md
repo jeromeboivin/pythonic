@@ -28,6 +28,10 @@ _Avoid_: Second tone, tone 2, sub oscillator, overtone
 The optional part of a drum patch for claps: a second envelope on the same filtered noise as the noise envelope, decaying from the hit at its own rate and level, so the noise rings on as a room after the bursts, as on the TR-808 clap. It is off while its level is 0, and a drum patch saved with it off is the same file as before it existed. The PO-32 has none, so a transfer drops it and says so.
 _Avoid_: Reverb, room, clap tail, second noise envelope
 
+**Click**:
+The optional part of a drum patch for the stick or beater at the start of a drum: a short burst of its own white noise through its own band-pass, with a level, a frequency, a Q and a decay from the hit, over the body the oscillator and noise make. It is off while its level is 0, and a drum patch saved with it off is the same file as before it existed. The PO-32 has none, so a transfer drops it and says so. The partials section has its own click, per noise band.
+_Avoid_: Transient, attack noise, snap
+
 **Partials section**:
 The optional part of a drum patch for hats, cymbals and tambourines fitted to samples: up to 384 decaying partials, each with its frequency, level, decay and phase, plus white noise in 32 bands of 24 or 48 dB an octave (the **band slope**), each with its level and decay and an optional **click** (a second, short level and decay at the hit), an optional rise that fades it in and an optional cut that fades it out. While it is on, a hit starts it instead of the oscillator, noise and metal section, which hold the **classic version** of the same sound for engines without the section. It is off while both its tables are empty, and a drum patch saved with it off is the same file as before it existed.
 _Avoid_: Additive engine, resynthesis, sample layer

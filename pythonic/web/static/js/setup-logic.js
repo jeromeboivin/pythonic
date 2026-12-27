@@ -143,6 +143,8 @@ function sectionOf(suffix) {
   if (SECTION_OF[suffix]) return SECTION_OF[suffix];
   const head = suffix.split('.')[0];
   if (head === 'mix' || head === 'eq') return 'mix';
+  if (head === 'osc2') return 'osc';
+  if (head === 'click') return 'noise';
   return head;
 }
 

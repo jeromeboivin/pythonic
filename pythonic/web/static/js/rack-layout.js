@@ -68,6 +68,9 @@ export const RACK_SECTIONS = [
     [knob('noise.freq', 'freq', 'noise freq'), knob('noise.q', 'Q', 'noise q')],
     // the noise tail: a second envelope on the same noise (its level at 0 turns it off)
     [mk('noise.tail_level', 'tail', 'noise tail level'), mk('noise.tail_decay', 'tail dcy', 'noise tail decay')],
+    // the click: a short burst of its own noise at the hit (its level at 0 turns it off)
+    [mk('click.level', 'click', 'click level'), mk('click.freq', 'freq', 'click freq'),
+      mk('click.q', 'Q', 'click q'), mk('click.decay', 'decay', 'click decay')],
   ] },
   // Six square oscillators into two band-passes (each with its decay and
   // level: both levels at 0 turn the section off), then a high-pass

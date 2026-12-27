@@ -74,8 +74,12 @@ P_O2_RATIO = 78         # its pitch, as a ratio of the oscillator's
 P_O2_Q = 79             # per-sample factor of its decay on top of the oscillator envelope's
 P_O2_OSC = 80           # the oscillator's own gain, of the balance
 P_NT_DCY = 81           # noise tail: per-sample factor of its decay (used only while it sounds)
-P_M_SPLIT = 82          # metal: 0 every square into both bands .. 1 squares 1-3 into band 1, 4-6 into band 2
-NUM_P = 83
+P_CK_B = 82             # click band-pass, 3 values
+P_CK_A = 85             # 3 values
+P_CK_GAIN = 88          # its power normalisation
+P_CK_DCY = 89           # per-sample factor of its decay
+P_M_SPLIT = 90          # metal: 0 every square into both bands .. 1 squares 1-3 into band 1, 4-6 into band 2
+NUM_P = 91
 
 # ---------------------------------------------------------------- int parameters
 IP_WAVE = 0
@@ -133,7 +137,10 @@ S_O2_DEC_Y = 58
 S_O2_Q = 59             # its decay factor since the oscillator's restart
 S_NT = 60               # noise tail level (velocity in)
 S_NT_REL = 61           # its release step (choke)
-NUM_S = 62
+S_CK = 62               # click level (velocity in)
+S_CK_REL = 63           # its release step (choke)
+S_CK_Z = 64             # its band-pass state, 2 values
+NUM_S = 66
 
 # ---------------------------------------------------------------- int state
 I_PMODE4 = 0
@@ -151,7 +158,8 @@ I_PSTAGE = 11           # partials section: 0 silent, 1 sounding, 2 released (ch
 I_PS_T = 12             # samples since its hit
 I_PS_M = 13             # partials still sounding (the first ones: they are sorted by length)
 I_NTSTAGE = 14          # noise tail: 0 silent, 1 decaying, 2 released (choke)
-NUM_I = 15
+I_CKSTAGE = 15          # click: 0 silent, 1 decaying, 2 released (choke)
+NUM_I = 16
 
 MOD_DECAY, MOD_SINE, MOD_NOISE = 0, 1, 2
 NENV_EXP, NENV_LINEAR, NENV_MOD = 0, 1, 2
@@ -473,6 +481,24 @@ def _tail_step(p, fs, ist):
         v = 0.0
         ist[I_NTSTAGE] = 0
     fs[S_NT] = v
+
+
+@njit(cache=True, nogil=True)
+def _click_sample(p, fs, ist, rng):
+    """One sample of the click: white noise through its band-pass under its envelope
+    (exponential, -60 dB at its decay time, or a linear release after a choke); it ends at a
+    millionth."""
+    v = fs[S_CK]
+    y = _biquad(p, P_CK_B, P_CK_A, rng.uniform(-1.0, 1.0) * p[P_CK_GAIN], fs, S_CK_Z) * v
+    if ist[I_CKSTAGE] == 1:
+        v *= p[P_CK_DCY]
+    else:
+        v = max(v - fs[S_CK_REL], 0.0)
+    if v < 1e-6:
+        v = 0.0
+        ist[I_CKSTAGE] = 0
+    fs[S_CK] = v
+    return y
 
 
 # ---------------------------------------------------------------- oscillator
@@ -879,7 +905,8 @@ def render(p, ip, fs, ist, rng, mod_rng, nb, blk0, out, sp, ss, su):
         out[i, 1] = 0.0
     if ist[I_PSTAGE] != 0:
         _section_run(p, ip, fs, ist, sp, ss, su, n, out)
-    if ist[I_OSTAGE] == 4 and ist[I_NSTAGE] == 4 and ist[I_MSTAGE] == 0 and ist[I_NTSTAGE] == 0:
+    if (ist[I_OSTAGE] == 4 and ist[I_NSTAGE] == 4 and ist[I_MSTAGE] == 0 and ist[I_NTSTAGE] == 0
+            and ist[I_CKSTAGE] == 0):
         if ist[I_EQ_TAIL]:
             _ring_eq(p, ip, fs, ist, out, n)
         return
@@ -950,6 +977,8 @@ def render(p, ip, fs, ist, rng, mod_rng, nb, blk0, out, sp, ss, su):
             s0 = osc[k] * oe[k] * go * gd
             if metal_on:
                 s0 = s0 + _metal_sample(p, fs, ist) * gd
+            if ist[I_CKSTAGE] != 0:
+                s0 = s0 + _click_sample(p, fs, ist, rng) * gd
             # the noise tail: a second envelope on the same filtered noise, from the hit
             nek = ne[k]
             if ist[I_NTSTAGE] != 0:
