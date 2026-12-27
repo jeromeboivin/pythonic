@@ -105,6 +105,7 @@ run (section 1.13).
 | (last preset, loaded at start-up) | reload last preset (`preset.load_last`) | done W5 (new) |
 | (KIT, not in tkinter) | KIT: the display is the kit selector over `kit.list` (factory and user kits, kit 000 the preset kit), stepped by ◀ ▶, the wheel and the arrow keys, each kit playing at once (`kit.select`); `*` while `kit.edited` | done (new, web only) |
 | (INST, not in tkinter) | INST: the display is the selected channel's drum patch selector over `drum_patch.library` (factory and drum patch folder, by category; SHIFT jumps a category), each loading at once (`drum_patch.load` with `library`) | done (new, web only) |
+| (SOUNDS, not in tkinter) | SOUNDS: a drawer page listing `drum_patch.library` by machine and drum type, the sounds graded good first; a click loads one into the selected channel (`drum_patch.load` with `library`) | done (new, web only) |
 | (WRITE, not in tkinter) | WRITE: the kit over itself or as a new user kit (`kit.write`), the preset, the programs as kits; a pattern's menu sets the kit it recalls (`pattern.<P>.kit`) | done (new, web only) |
 | (factory presets, not in tkinter) | factory section of the preset menu (`factory.presets`, `preset.load({factory})`), ◀ ▶ walk it while one is loaded (`preset.factory`), saved only as another file; each plays its factory kit | done (new, web only) |
 

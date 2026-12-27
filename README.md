@@ -332,6 +332,11 @@ when it starts (its menu: recall kit).
   preset folder). ◀ ▶ stay inside the sound's category (a BD steps through
   BDs); SHIFT goes to the next or previous category; a channel button
   changes the channel.
+- **SOUNDS** opens the drum patch library as a list, by machine (505 to 909,
+  CR-8000, DR-55, Drumulator, ...) and by drum type. It starts with the sounds
+  graded good or perfect by ear (★ for perfect); *all* shows every one. A
+  click loads a sound into the selected channel and plays it, and the arrow
+  keys move through the list.
 - An edited kit shows `*` and keeps its edits when you switch kits.
   **WRITE** stores them (over your user kit, or as a new one) and saves the
   preset; it also turns an old preset's programs into user kits.

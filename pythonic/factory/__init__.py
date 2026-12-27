@@ -10,6 +10,8 @@ The factory content shipped with Pythonic, read-only.
 - ``drum_patches.json``: fitted drum patches, as channel sounds: those fitted
   to TR-8 samples (eight of them are the TR-8 kit), then every take fitted to
   the samples of a machine whose fit is done ("808 Kick 01" .. "808 Snare 52").
+- ``drum_ratings.json``: the grade by ear of each of those drum patches that has
+  one (``ratings()``: 1 awful, 2 weak, 3 good, 4 perfect).
 - the factory kits (``kits()``, those programs: the preset machines' kits
   plus the CR-8000, DMX, LM2 and TR-8 kits) and the factory drum patches
   (``patches()``: every channel sound of every kit, then the other drum
@@ -24,8 +26,12 @@ from pathlib import Path
 
 PRESETS_DIR = Path(__file__).resolve().parent / 'presets'
 PATCHES_FILE = Path(__file__).resolve().parent / 'drum_patches.json'
+RATINGS_FILE = Path(__file__).resolve().parent / 'drum_ratings.json'
 # The factory kits, in kit (program) order
 MACHINES = ('505', '606', '626', '707', '727', '808', '909', 'CR-78', 'CR-8000', 'DMX', 'LM2', 'TR-8')
+# The machines the factory drum patches are fitted to, as their names start
+PATCH_MACHINES = ('505', '606', '626', '707', '727', '808', '909', 'CR-8000', 'TR-8', 'DR-55', 'DR-110',
+                  'DMX', 'LM2', 'Drumulator', 'SP-12', 'SP-1200', 'RZ-1', 'AirBase 99')
 # The machines with a factory preset, in machine order
 PRESET_MACHINES = ('505', '606', '626', '707', '727', '808', '909', 'CR-78')
 # The genres with a factory preset, after the machines
@@ -105,3 +111,17 @@ def patch(name):
         return copy.deepcopy(_patches(_stamps())[1][name])
     except KeyError:
         raise ValueError(f'not a factory drum patch: {name!r}') from None
+
+
+def patch_machine(name):
+    """The machine of ``PATCH_MACHINES`` a factory drum patch is fitted to, or ''."""
+    return next((m for m in PATCH_MACHINES if str(name).startswith(m + ' ')), '')
+
+
+def ratings():
+    """The grade by ear of the factory drum patches that have one: {name: 1..4}
+    (awful, weak, good, perfect)."""
+    if not RATINGS_FILE.is_file():
+        return {}
+    with open(RATINGS_FILE, encoding='utf-8') as f:
+        return json.load(f)

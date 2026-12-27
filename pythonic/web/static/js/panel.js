@@ -93,7 +93,7 @@ export function ctrlAddress(setup, channel) {
 
 /** The addresses the face shows (main.js reads every registered address's metadata). */
 /** Pages a later slice registers (panel.registerPage), with their titles. */
-export const PAGE_TITLES = { po32: 'PO-32 transfer and import', ai: 'AI drum generator', setup: 'Setup' };
+export const PAGE_TITLES = { po32: 'PO-32 transfer and import', ai: 'AI drum generator', sounds: 'Sounds', setup: 'Setup' };
 
 /** Error sources whose errors need reading (the alert sheet); others only show on the display. */
 const DISPLAY_ONLY_SOURCES = new Set(['midi', 'po32']);
@@ -150,7 +150,8 @@ function faceHtml() {
         <div style="display:contents" data-address="kit.name">
         <button class="btn sq slot" type="button" data-slot="kit" title="kit: pick a kit with ◀ ▶ (shift: factory / user)" disabled>kit</button>
         <div style="display:contents" data-address="drum_patch.library">
-        <button class="btn sq slot" type="button" data-slot="inst" title="inst: pick the selected channel's drum patch with ◀ ▶ (shift: category)" disabled>inst</button></div></div></div>
+        <button class="btn sq slot" type="button" data-slot="inst" title="inst: pick the selected channel's drum patch with ◀ ▶ (shift: category)" disabled>inst</button>
+        <button class="btn sq" type="button" id="sounds-button" title="sounds: browse the drum patches by machine and drum type">sounds</button></div></div></div>
         <div style="display:contents" data-address="kit.edited">
         <div style="display:contents" data-address="program.occupied">
         <button class="btn sq slot" type="button" data-slot="write" disabled>write</button></div></div>

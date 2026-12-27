@@ -190,10 +190,14 @@ export function mountKits({ store, client, ctx, display, act, stage, slot, sheet
 
   function loadInst(index) {
     const entry = library()[index];
-    if (!entry) return;
+    if (entry) loadPatch(entry[0]);
+  }
+
+  /** Load a drum patch of the library into the selected channel; it is heard while stopped. */
+  function loadPatch(id) {
     const n = channel();
-    lastInst[n] = entry[0];
-    send(() => act('drum_patch.load', { library: entry[0], channel: n, browse: true }).then((event) => {
+    lastInst[n] = id;
+    send(() => act('drum_patch.load', { library: id, channel: n, browse: true }).then((event) => {
       if (event.status === 'done' && !playing() && !pending) client.trigger(n, 100).catch(() => {});
     }));
   }
@@ -380,6 +384,9 @@ export function mountKits({ store, client, ctx, display, act, stage, slot, sheet
     setMode,
     step,
     baseLines,
+    loadPatch,
+    /** The library id last loaded into a channel, or null. */
+    lastPatch: (n) => lastInst[n] || null,
     /** Is a selector (KIT or INST) on? ◀ ▶ step it then. */
     get active() { return !!state.mode; },
     destroy() { offs.forEach((off) => off()); },

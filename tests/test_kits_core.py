@@ -13,6 +13,7 @@ import pytest
 
 from pythonic.app import AppCore
 from pythonic.app.library import category, drum_type
+from pythonic import factory
 from pythonic.factory import MACHINES, PRESET_MACHINES, PRESETS_DIR
 from tests.fake_audio import FakeAudioBackend
 from tests.test_preset_io_core import TESTS
@@ -347,10 +348,22 @@ def test_a_category_falls_back_on_the_folders():
 def test_the_library_is_sorted_by_category_factory_first(make_core):
     core = make_core()
     library = core.get('drum_patch.library')
-    assert library[0] == ['factory:505 Kick 01', '505 Kick 01', 'BD']
+    assert library[0][:4] == ['factory:505 Kick 01', '505 Kick 01', 'BD', '505']
     order = ['BD', 'SD', 'TOM', 'RIM', 'CLAP', 'CH', 'OH', 'CYM', 'PERC', 'FX', 'OTHER']
     seen = [entry[2] for entry in library]
     assert seen == sorted(seen, key=order.index)
+
+
+def test_the_library_gives_the_machine_and_the_grade_of_each_factory_drum_patch(make_core):
+    library = make_core().get('drum_patch.library')
+    ratings = factory.ratings()
+    assert set(ratings) <= {name for name, _ in factory.patches()} and set(ratings.values()) <= {1, 2, 3, 4}
+    for _, name, _, machine, rating in library:
+        assert machine in factory.PATCH_MACHINES and name.startswith(machine + ' ')
+        assert rating == ratings.get(name, 0)
+    # A name that starts another machine's
+    assert factory.patch_machine('SP-1200 Kick 01') == 'SP-1200' and factory.patch_machine('Mine') == ''
+    assert sum(rating >= 3 for *_, rating in library) > 600
 
 
 def test_the_drum_patch_folder_joins_the_library(make_core, tmp_path):
@@ -364,9 +377,9 @@ def test_the_drum_patch_folder_joins_the_library(make_core, tmp_path):
     core.set('pref.patch_folder', str(patches))
     run(core, 'drum_patch.refresh')
     user = [e for e in core.get('drum_patch.library') if e[0].startswith('user:')]
-    assert user == [['user:Kick 1.mtdrum', 'Kick 1', 'BD'],
-                    ['user:Machine/Snares/Thing2.mtdrum', 'Thing2', 'SD'],
-                    ['user:Machine/Snares/Thing10.mtdrum', 'Thing10', 'SD']]
+    assert user == [['user:Kick 1.mtdrum', 'Kick 1', 'BD', '', 0],
+                    ['user:Machine/Snares/Thing2.mtdrum', 'Thing2', 'SD', '', 0],
+                    ['user:Machine/Snares/Thing10.mtdrum', 'Thing10', 'SD', '', 0]]
     result = run(core, 'drum_patch.load', library='user:Machine/Snares/Thing10.mtdrum', channel=3)
     assert result['name'] == 'Thing10' and core.get('ch3.name') == 'Thing10'
     assert 'not a drum patch of the library' in fails(core, 'drum_patch.load', library='user:../x.mtdrum')

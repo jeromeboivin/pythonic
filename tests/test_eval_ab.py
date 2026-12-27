@@ -583,3 +583,16 @@ def test_export_copies_the_current_fit_of_the_judged_samples_only(world, tmp_pat
     assert (out / 'Machine A/BD Kick 01.mtdrum').read_bytes() == store.path(fit['patch_file']).read_bytes()
     assert (out / 'Machine A/BD Kick 01.fit.wav').read_bytes() == store.path(fit['wav_file']).read_bytes()
     assert not (out / 'Machine A/SD Snare 02.mtdrum').exists()
+
+
+def test_a_refit_preferred_to_a_weak_fit_has_no_grade_until_it_gets_one(world):
+    store, *_ = world
+    sample_id, old, new = new_version(store, 'Machine A/BD Kick 01', 300.0)
+    store.run('INSERT INTO grades(sample_id, fit_id, grade, ts) VALUES(?,?,2,1.0)', sample_id, old)
+    store.run("INSERT INTO comparisons(sample_id, old_fit, new_fit, reason, status) VALUES(?,?,?,'test','pending')",
+              sample_id, old, new)
+    before = E.current_grades(store)
+    store.run("UPDATE comparisons SET status='done', outcome='better', ts=2.0 WHERE sample_id=?", sample_id)
+    assert 'Machine A/BD Kick 01' not in E.current_grades(store)
+    store.run('INSERT INTO grades(sample_id, fit_id, grade, ts) VALUES(?,?,3,3.0)', sample_id, new)
+    assert E.current_grades(store) == {**before, 'Machine A/BD Kick 01': 3}

@@ -77,7 +77,7 @@ action thread (modules finishing deferred actions).
 | `kit.list` | read-only list | `{'id', 'name', 'factory'}` of every kit: the factory kits (`factory:909`) in machine order, then the user kits (`user:<name>`, `Kits/<name>.json` in the preset folder) by name |
 | `kit.current`, `kit.name` | read-only str | the kit playing (`""`: the preset kit, the sounds the preset was loaded with, named after the preset) |
 | `kit.edited` | read-only bool | the channels differ from the stored kit; reported in the poll that reports the change |
-| `drum_patch.library` | read-only list | `[id, name, category]` of every drum patch INST steps through, category by category (`BD`, `SD`, `TOM`, `RIM`, `CLAP`, `CH`, `OH`, `CYM`, `PERC`, `FX`, `OTHER`): the factory ones (`factory:<name>`) then the drum patch folder's (`user:<relative path>`) |
+| `drum_patch.library` | read-only list | `[id, name, category, machine, rating]` of every drum patch INST steps through and the sounds page lists, category by category (`BD`, `SD`, `TOM`, `RIM`, `CLAP`, `CH`, `OH`, `CYM`, `PERC`, `FX`, `OTHER`): the factory ones (`factory:<name>`) then the drum patch folder's (`user:<relative path>`); `machine` is the one a factory drum patch is fitted to (`""` for the folder's), `rating` its grade by ear (1 awful, 2 weak, 3 good, 4 perfect, 0 none) |
 | `program.current` (1..16), `program.occupied` (16 bools), `program.names` (16 strings) | read-only | program bank; a name is the words the program's channel names start with (`808`), `""` when empty or nothing in common, reported with any channel name |
 | `morph.position` (0..1) | float | morph position |
 | `morph.learning` (`off`, `a`, `b`), `morph.differs` | read-only | morph learn, endpoints differ |

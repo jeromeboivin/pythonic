@@ -105,7 +105,7 @@ px-toggle .cc { right: -4px; top: -12px; }
 .undo-row { justify-content: center; gap: 18px; }
 .slot-step-entry { height: 178px; }
 .slot-patterns { height: 138px; }
-.kit-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.kit-row { display: grid; grid-template-columns: 1fr 1fr 1.35fr 1.2fr; gap: 6px; }
 .kit-row .btn { padding: 12px 0; font-size: 14px; min-width: 0; }
 /* WRITE: a red dot while the kit playing has edits not written (the * of the display) */
 #write-button { position: relative; }

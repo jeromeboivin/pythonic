@@ -1,0 +1,35 @@
+/* The sounds page (js/sounds.js), a page of the edit rack drawer: machines on
+   the left, drum types on top, the sounds in columns that scroll. */
+.soundspage { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px; }
+.so-head { display: flex; align-items: center; gap: 10px; flex: none; }
+.so-title { font-weight: 700; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; color: var(--label); }
+.so-target {
+  width: 210px; font-size: 13px; font-weight: 700; color: var(--accent); text-transform: uppercase;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.so-head .sp { flex: 1; }
+.so-head .btn.sq { padding: 5px 10px; }
+.so-types { display: flex; gap: 4px; }
+.soundspage .btn small { margin-left: 5px; font-size: 10px; font-weight: 500; color: var(--dim); text-shadow: none; }
+.soundspage .btn.none:not(.on) { color: #3d5a48; }
+.soundspage .btn.none small { color: #55575b; }
+.so-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 330px 1fr; gap: 12px; }
+.so-machines { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px 4px; align-content: start; overflow-y: auto; }
+.so-machines .btn.sq { padding: 6px 4px; }
+.so-list {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); grid-auto-rows: 21px;
+  gap: 1px 6px; align-content: start;
+  overflow-y: auto; border: 1px solid var(--box); border-radius: 6px; padding: 5px;
+}
+.snd {
+  background: none; border: 0; border-radius: 3px; padding: 4px 7px; text-align: left; cursor: pointer;
+  font: 700 13px var(--font-label); color: var(--label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.snd:hover { background: var(--button); }
+.snd.low { color: #8a8a8d; font-weight: 500; }
+.snd.on { background: var(--button-lit-bg); color: var(--button-lit-text); }
+.snd i { margin-left: 5px; font-style: normal; font-size: 11px; color: var(--accent); }
+.so-list::-webkit-scrollbar, .so-machines::-webkit-scrollbar { width: 10px; }
+.so-list::-webkit-scrollbar-track, .so-machines::-webkit-scrollbar-track { background: none; }
+.so-list::-webkit-scrollbar-thumb, .so-machines::-webkit-scrollbar-thumb { background: var(--knob-ring); border-radius: 5px; }
+.so-none { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 14px; font-size: 13px; color: var(--dim); }

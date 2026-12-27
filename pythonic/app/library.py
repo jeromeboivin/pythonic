@@ -14,10 +14,13 @@ mode steps through, sorted into categories.
 
 Addresses:
 
-- ``drum_patch.library`` (read-only list): ``[id, name, category]`` of every
-  drum patch, category by category in ``CATEGORIES`` order, the factory ones
-  first in machine order, then the folder's by folder and name. An id is
-  ``factory:<name>`` or ``user:<path relative to the folder>``.
+- ``drum_patch.library`` (read-only list): ``[id, name, category, machine,
+  rating]`` of every drum patch, category by category in ``CATEGORIES``
+  order, the factory ones first in machine order, then the folder's by folder
+  and name. An id is ``factory:<name>`` or ``user:<path relative to the
+  folder>``. The machine is the one a factory drum patch is fitted to
+  (``factory.PATCH_MACHINES``, ``''`` for the folder's), the rating its grade
+  by ear (1 awful, 2 weak, 3 good, 4 perfect; 0 when it has none).
 - ``pref.patch_folder`` (str): the drum patch folder; setting it rescans.
 
 Verbs:
@@ -147,8 +150,10 @@ class Library:
 
     def __init__(self, core):
         self._core = core
-        self._entries = []  # [id, name, category], in browse order
-        self._factory = [[f'factory:{name}', name, category(name)] for name, _ in factory.patches()]
+        self._entries = []  # [id, name, category, machine, rating], in browse order
+        ratings = factory.ratings()
+        self._factory = [[f'factory:{name}', name, category(name), factory.patch_machine(name), ratings.get(name, 0)]
+                         for name, _ in factory.patches()]
         self._entries = self._sorted(self._factory)
 
     # ================================================================== interface
@@ -182,7 +187,7 @@ class Library:
 
     def scan(self):
         """Rescan the drum patch folder (action thread); poll reports the list."""
-        user = [[f'user:{relative}', name, category(name, *reversed(folders))]
+        user = [[f'user:{relative}', name, category(name, *reversed(folders)), '', 0]
                 for relative, name, folders in scan_folder(self.folder())]
         self._entries = self._sorted(self._factory + user)
         self._core.note_changes(['drum_patch.library'])

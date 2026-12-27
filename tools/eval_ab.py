@@ -546,6 +546,20 @@ def request_regrade(store: Store, only: str, log=print) -> int:
     return count
 
 
+def current_grades(store: Store) -> dict:
+    """{sample path: grade} of the samples whose current fit has a grade: a refit preferred to a
+    graded fit counts with the grade its golden entry kept, else not until it is graded itself."""
+    found = {}
+    for r in store.q('SELECT id, rel FROM samples ORDER BY rel'):
+        fit_id = current_fit(store, r['id'])
+        row = (store.one('SELECT grade FROM grades WHERE sample_id=? AND fit_id=? AND repeat_of IS NULL '
+                         'ORDER BY id DESC', r['id'], fit_id)
+               or store.one('SELECT grade FROM golden WHERE sample_id=? AND fit_id=?', r['id'], fit_id))
+        if row and row['grade']:
+            found[r['rel']] = row['grade']
+    return found
+
+
 def export_current(store: Store, out, only: str = '', log=print) -> int:
     """Copy the current fit of every sample you have judged (graded, compared or picked on a
     bench) to <out>/<sample path>.mtdrum, its render beside it as .fit.wav, as a fit run lays

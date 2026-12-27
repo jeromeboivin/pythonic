@@ -8,6 +8,7 @@ import { createCoreClient } from './core-client.js';
 import { mountPanel } from './panel.js';
 import { mountSetup } from './setup.js';
 import { mountPo32Page } from './po32.js';
+import { mountSounds } from './sounds.js';
 import { mountStage } from './stage.js';
 import { createStore } from './store.js';
 
@@ -42,6 +43,7 @@ export async function boot({ bridge = null, stage = document.getElementById('sta
   const setup = mountSetup({ panel, store, client, meta });
   panel.ai = mountAiPage({ panel, store, client, stage }); // the AI drum generator page
   mountPo32Page(panel, { store, client }); // the 'po32' page
+  panel.sounds = mountSounds({ panel, store, client, stage }); // the drum patch library by machine and type
   store.seed(await client.get(store.watched()));
   return { bridge, client, store, meta, panel, setup };
 }

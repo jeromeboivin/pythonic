@@ -350,9 +350,9 @@ def test_the_inst_selector_steps_the_selected_channels_drum_patch(open_panel, re
     assert finish(real_core, real_core.act('preset.load', factory='808 Beats'))['status'] == 'done'
     snare = real_core.get('ch2.name')
     library = real_core.get('drum_patch.library')
-    sd = [name for _, name, cat in library if cat == 'SD']
+    sd = [name for _, name, cat, *_ in library if cat == 'SD']
     at = sd.index(snare)
-    first_tom = next(name for _, name, cat in library if cat == 'TOM')
+    first_tom = next(name for _, name, cat, *_ in library if cat == 'TOM')
     page.click('.strip[data-channel="2"] .chb')  # the 808 snare
     page.wait_js("pythonic.store.value('global.channel') === 2", pump=pump)
     page.click('#inst-button')
@@ -386,3 +386,24 @@ def test_export_to_midi_from_the_pattern_menu_writes_the_file(open_panel, real_c
         page.wait_js("pythonic.panel.display.text()[1] === 'saved a.mid'", pump=pump)
         assert target.read_bytes()[:4] == b'MThd'
         page.run("pythonic.panel.display.show('', '')")
+
+
+def test_the_sounds_page_browses_the_factory_library_by_machine(open_panel, real_core):
+    page = open_panel(real_core, owns_core=False)
+    pump = real_core.backend.stream.pull
+    assert finish(real_core, real_core.act('preset.load', factory='808 Beats'))['status'] == 'done'
+    page.wait_js("pythonic.store.value('ch1.name') === '808 Kick 28'", pump=pump)
+    page.click('#sounds-button')
+    page.wait_js("(document.querySelector('.snd.on') || {}).dataset?.sound === 'factory:808 Kick 28'", pump=pump)
+    page.click('.so-machines [data-machine="909"]')
+    good = [e[0] for e in real_core.get('drum_patch.library') if e[2:4] == ['BD', '909'] and e[4] >= 3]
+    page.wait_js(f"document.querySelectorAll('.snd').length === {len(good)}", pump=pump)
+    listed = page.js("[...document.querySelectorAll('.snd')].map((b) => b.dataset.sound)")
+    assert sorted(listed) == sorted(good) and listed == sorted(listed)  # two-digit takes: by name
+
+    page.click(f'[data-sound="{good[1]}"]')
+    name = good[1].split(':', 1)[1]
+    page.wait_js(f"pythonic.store.value('ch1.name') === {json.dumps(name)}", pump=pump)
+    page.wait_js(f"document.querySelector('.snd.on').dataset.sound === {json.dumps(good[1])}", pump=pump)
+    assert finish(real_core, real_core.act('undo'))['status'] == 'done'
+    page.wait_js("pythonic.store.value('ch1.name') === '808 Kick 28'", pump=pump)

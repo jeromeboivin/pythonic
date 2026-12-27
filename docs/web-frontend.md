@@ -55,6 +55,7 @@ pythonic/web/
     css/setup.css  the setup sheet
     css/ai.css     the AI drum generator page
     css/po32.css   the PO-32 page
+    css/sounds.css the sounds page
     fonts/         bundled fonts + licences (SOURCES.txt)
     js/bridge.js       transport: connectBridge(), webChannelBridge(remote), createFakeBridge(opts)
     js/core-client.js  createCoreClient(bridge, {schedule})
@@ -84,6 +85,8 @@ pythonic/web/
     js/ai-page.js      mountAiPage({panel, store, client, stage}): the AI drum generator drawer page
     js/po32-logic.js   pure PO-32 page logic: stage flows, picks and letters, level meter, stage texts
     js/po32.js         mountPo32Page(panel, {store, client}): the 'po32' drawer page (transfer, import)
+    js/sounds-logic.js pure sounds page logic: filterSounds, machineChoices, categoryChoices, sortSounds, playingId
+    js/sounds.js       mountSounds({panel, store, client, stage}): the 'sounds' drawer page (the drum patch library)
     js/main.js         boot({bridge, stage}), demoBridge(); sets window.pythonic
     test/              runner.html, shim/, *.test.js (pure), *.engine-spec.js (DOM)
 ```
@@ -265,6 +268,26 @@ the preset kit (`kit.current` `""`, named after the preset).
 `panel.kits`: `state` (`mode`: `'kit'`, `'inst'` or null, `index`),
 `setMode(mode)`, `step(delta, jump)` (false with no selector on),
 `baseLines()`, `active`.
+
+## The sounds page (`sounds.js`)
+
+SOUNDS (`#sounds-button`, beside KIT and INST) opens a page of the drawer
+that lists `drum_patch.library` by machine (`.so-machines`, "my folder" for
+the drum patch folder's files) and by drum type (`.so-types`); every button
+counts the sounds it would show.
+
+- **good | all**: the page starts with the sounds graded good or perfect by
+  ear (★: perfect) and your own files; all adds the others, dimmed. A choice
+  with no good sound says so and offers the rest.
+- It opens on the drum type of the selected channel's sound and follows
+  `global.channel`; the machine and good | all stay.
+- A click loads the sound into the selected channel through INST's own path
+  (`panel.kits.loadPatch(id)`): one undo step for the browse, the latest
+  click wins, heard while stopped. The sound playing is lit; a click on it
+  hits it again. The arrow keys move through the list (unless KIT or INST is
+  on), Escape closes.
+
+The grades ship in `pythonic/factory/drum_ratings.json` (`factory.ratings()`).
 
 ## Step row and patterns (`steps.js`, `patterns.js`)
 
