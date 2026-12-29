@@ -53,6 +53,7 @@ Perfect for producers, sound designers, and developers interested in audio synth
 ### Workflow Features
 - **Two interfaces, one core** - The web panel and the tkinter window share presets, patterns and preferences
 - **MIDI Support** - Notes, program changes, clock sync locked to the master's beat (start, stop, continue, song position), learned CCs with pickup, pitch bend
+- **Kits and Drum Patches** - 12 factory kits and about 1,800 factory drum patches to browse by machine and drum type, and your own
 - **Pattern Sequencer** - 12 patterns of 1-64 steps with velocity, accents, fills, probability, substeps and chains
 - **Sound Morph** - Blend between two learned sets of sounds
 - **Undo / Redo** - Every edit, drag and preset change
@@ -85,7 +86,7 @@ read on.
 
 ### Prerequisites
 
-- **Python 3.10+** (tested up to Python 3.12)
+- **Python 3.10+** (tested on Python 3.12 and 3.14)
 - **pip** package manager
 - **MIDI interface** (optional, for MIDI control)
 
@@ -159,7 +160,8 @@ the install.
 On first launch, Pythonic automatically creates:
 - Configuration directory for preferences
 - `Pythonic Presets` folder in your Documents
-- Default factory presets
+
+The factory presets and kits are built in (see [Kits and Factory Presets](#-kits-and-factory-presets)).
 
 ## 🎹 Usage
 
@@ -170,7 +172,7 @@ differs; the window cannot shrink below 1280×800):
 
 - **Left column**: undo / redo, the step modes (trig, accent, velo, fill,
   prob, sub), last step, all ch, follow, ⊞ matrix, the patterns A-L with
-  chain, menu, lane copy / paste, and KIT / INST / WRITE (below).
+  chain, menu, lane copy / paste, and KIT / INST / SOUNDS / WRITE (below).
 - **Centre**: master, step rate, fill rate and the strip CTRL mode over
   eight channel strips (patch name, tune, decay, CTRL knob, level fader,
   channel button showing the drum type).
@@ -188,7 +190,7 @@ mouse wheel over any control, click a fader's track to jump, **double-click**
 a knob or fader to type an exact value, **right-click** for reset to
 default, MIDI learn, CC mappings and pitch bend. The display shows the
 touched control and its value. A click on the selected channel's button hits
-it. The web interface has no keyboard shortcuts.
+it. The only keys are the arrows and Escape, while KIT, INST or SOUNDS is open.
 
 ### The tkinter interface
 
@@ -210,6 +212,17 @@ it. The web interface has no keyboard shortcuts.
 3. Drum channels follow MIDI notes (default: C2-G2, notes 36-43)
 4. Velocity-sensitive response on all channels; program changes 0-11 select patterns A-L
 5. Learned CCs move their controls once the controller reaches the value (pickup)
+
+**Playing in time with another device** (a drum machine, a sequencer, a DAW
+that sends MIDI clock):
+
+1. Pick the MIDI input the clock comes from, with *follow MIDI clock* on (web: setup ▸ midi; tkinter: MIDI Settings → *Sync BPM to MIDI Clock*); it is on by default
+2. Press play on the master: Pythonic starts with it and stays on its beat, at its exact tempo (the display rounds it to a whole BPM) and through its tempo changes
+3. Stop, continue and song position are followed too; START/STOP on Pythonic joins on the master's next step
+
+While the clock runs the master sets the tempo: the tempo knob and the tempo
+of a preset do not hold. If the clock goes away, the pattern plays on at the
+last tempo. The delay of the sound card is made up for, as its driver reports it.
 
 ### Presets
 
@@ -258,15 +271,21 @@ pythonic/
 │   ├── drum_generator.py     # AI drum generation (CVAE inference)
 │   ├── oscillator.py         # Waveform generation
 │   ├── noise.py              # Noise generator
-│   ├── envelope.py           # ADSR envelope generators
-│   ├── filter.py             # State-variable filters
+│   ├── voice.py              # Drum voice: its parameters and render (voice_kernel.py: compiled with numba)
+│   ├── envelope.py           # Envelope generators
+│   ├── lfo.py                # LFOs and the pump
 │   ├── reverb.py             # Reverb effect
 │   ├── delay.py              # Delay effect
 │   ├── vintage.py            # Analog character processing
 │   ├── app/                  # App core (UI-free): audio, transport, undo, MIDI, presets, exports, AI, PO-32
 │   ├── web/                  # Web interface: Qt window, bridge, static/ (HTML, CSS, JS modules)
 │   ├── launch.py             # The `pythonic` command
-│   ├── pattern_manager.py    # Step sequencer
+│   ├── pattern_manager.py    # Patterns, chains and the clipboard
+│   ├── sequencer.py          # Sample-accurate step sequencer, free or on an external clock
+│   ├── pattern_generator.py  # AI pattern banks
+│   ├── morph_manager.py      # Sound morph
+│   ├── po32_codec.py         # PO-32 transfer signal (po32_decoder.py: reading one)
+│   ├── factory/              # Factory presets, kits and drum patches
 │   ├── preset_manager.py     # Preset save/load
 │   ├── preferences_manager.py # Settings persistence
 │   └── smoothed_parameter.py # Parameter smoothing
@@ -276,8 +295,9 @@ pythonic/
 │   └── widgets.py            # Custom GUI components
 ├── tests/                 # Unit and integration tests (tests/web: the web interface)
 ├── docs/                  # Core interface, web front-end, parity lists, release checklist
+├── packaging/             # Standalone apps for the releases
 ├── test_patches/          # Test presets and analysis
-├── tools/                 # Development utilities (fetch_fonts.py, ...)
+├── tools/                 # Fonts, sample fitter, listening page (fetch_fonts.py, fit_samples.py, eval_ab.py, ...)
 ├── run.py                 # Application entry point (same arguments as `pythonic`)
 ├── run.sh                 # Shell launcher script
 └── pyproject.toml         # Package, dependencies and extras ([ml], [dev])
@@ -285,7 +305,8 @@ pythonic/
 
 Developer documentation: [docs/core-interface.md](docs/core-interface.md)
 (the app core both interfaces drive), [docs/web-frontend.md](docs/web-frontend.md)
-(the web interface), [docs/release-checklist.md](docs/release-checklist.md).
+(the web interface), [docs/release-checklist.md](docs/release-checklist.md),
+[docs/releasing.md](docs/releasing.md) (how a release is built).
 
 ## 🔊 Signal Flow
 
@@ -351,11 +372,11 @@ CR-8000, DMX and LM2 kits, are drum patches fitted to samples of each machine wi
 `tools/fit_samples.py` (see below); a drum not fitted yet plays a stand-in
 from another kit. Every take fitted to the samples of a machine whose fit is
 done is a factory drum patch in the INST library: about 1,800 so far, from
-the 505, 606, 626, 707, 727, 808, 909 (508 takes), CR-78 and CR-8000, the DMX, LinnDrum, Drumulator, SP-12,
+the 505, 606, 626, 707, 727, 808, 909 (509 takes), CR-78 and CR-8000, the DMX, LinnDrum, Drumulator, SP-12,
 SP-1200, RZ-1, AirBase 99, DR-55, DR-110 and Minipops. The TR-8 kit is made of drum
 patches fitted to TR-8 samples; all 41 of them are factory drum patches too.
 
-Pythonic includes 8 built-in drum sounds:
+Until you load a preset, Pythonic plays 8 basic drum sounds:
 
 1. **Kick** - Deep bass drum with exponential pitch sweep
 2. **Snare** - Punchy snare with noise body
@@ -512,7 +533,7 @@ a new folder, `register` it and queue it with `compare --to NEW` (each new fit a
 
 ## ⚙️ Technical Specifications
 
-- **Sample Rate**: 44.1 kHz (CD quality)
+- **Sample Rate**: 44.1 kHz by default, 8 to 96 kHz in the audio settings
 - **Bit Depth**: 32-bit float internal processing
 - **Audio Backend**: PortAudio via `sounddevice`
 - **Latency**: ~23.8 ms by default (buffer and sample rate in the audio settings; 512 frames, 11.6 ms, is the safe minimum)
@@ -524,7 +545,7 @@ a new folder, `register` it and queue it with `compare --to NEW` (each new fit a
 Install the dev extra (`pip install -e ".[dev]"`), then:
 
 ```bash
-python -m pytest tests -q          # everything (~2-4 min)
+python -m pytest tests -q          # everything (5 to 10 min)
 python -m pytest tests/web -q      # the web interface only
 ./run_tests.sh                     # creates ./venv if needed, installs, runs the tests
 ```
@@ -556,6 +577,7 @@ The test suite includes:
 2. Check if `mido` and `python-rtmidi` are installed
 3. On Linux, you may need ALSA MIDI permissions
 4. Test MIDI: `python test_midi_input.py`
+5. The tempo does not follow the master: check that the master sends MIDI clock, and that setup ▸ midi shows a synced tempo
 
 ### The web interface does not start
 
@@ -589,4 +611,4 @@ Contributions are welcome! Areas for improvement:
 
 - [ ] Additional waveforms
 - [ ] More effects
-- [ ] Packaged installers per OS
+- [ ] Signed apps for Windows and macOS
