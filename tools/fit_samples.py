@@ -15,7 +15,9 @@ one that swells holds there, then falls as fast as the sample. A hand drum
 that is one swept tone (an analog conga) keeps the classic voice only. The
 oscillator and noise of the patch then hold a classic version of the same
 sound, fitted as below without the metal section, for engines that have
-neither section (the PO-32 among them); --no-partials leaves the section out,
+neither section (the PO-32 among them); one of these samples that is noise through
+one resonance (an analog tambourine) gets the noise and band-pass of the
+classic voice alone instead. --no-partials leaves the section out,
 and --sections refits only the section of patches already in the output
 folder, keeping their classic version.
 
@@ -1013,7 +1015,7 @@ def second_tone(x: np.ndarray, apart: float = OSC2_APART, min_balance: float = O
 # pitch's octave: it won by ear over the six squares of the bank, which double the two
 # notes, and over oscillator 2 on them (none of 19). The TR-808's and TR-505's held.
 COWBELL_CATEGORIES = {'cowbell'}
-COWBELL_SQUARE_MACHINES = {'roland tr-707', 'roland cr-8000', 'roland tr-626', 'casio rz-1'}
+COWBELL_SQUARE_MACHINES = {'roland tr-707', 'roland cr-8000', 'roland tr-626', 'casio rz-1', 'roland cr-78'}
 COWBELL_APART = 0.12        # octaves: the TR-707 and TR-626 pairs are 0.21-0.23 apart
 COWBELL_OSC_SPAN = 2.0      # the main oscillator stays under this many times the upper pitch
 WHOLE_TOL = 0.02            # a tone this near a whole number of times another is its harmonic
@@ -1431,6 +1433,11 @@ def fit_one(job: dict) -> dict:
     x = load_target(job['path'], job['max_seconds'])
     target = Target(x, ended=len(x) < int(job['max_seconds'] * SR))
     section = job.get('partials', True) and wants_section(job['cats'], x)
+    tank = fit_tank(job['path'], target, job['peak_db']) if section and set(job['cats']) & TANK_CATEGORIES else None
+    if tank:
+        return {'path': job['path'], 'name': job['name'], 'cats': job['cats'], 'params': tank[0],
+                'start_loss': float('nan'), 'loss': target.score(tank[0]), 'source': tank[1],
+                'seconds': time.time() - t0, 'target': target.x, 'n': target.n}
     # Only a sample whose partials are those of six squares gets the metal section: on an
     # acoustic cymbal, six squares sound like a drum machine, however well they score. A
     # sample with the partials section gets none: its classic version is for engines
@@ -1583,6 +1590,98 @@ def fit_one(job: dict) -> dict:
 
 def _fit_length(y: np.ndarray, n: int) -> np.ndarray:
     return np.concatenate([y[:n], np.zeros(max(n - len(y), 0))])
+
+
+# The tambourine of an analog machine is noise through one coil and capacitor: one resonance a
+# few percent wide, its skirts 25 dB down or more, narrower than the bands of the partials
+# section, which put 10 to 20 dB too much around it ("sounds like a shaker and not a
+# tambourine") and moved its pitch by up to 11 %. The voice's own noise in a band-pass at its
+# pitch won 12 of 12 by ear, and the same machine's maraca (a share of 0.79; no other machine's
+# is over 0.72). Its hats and cymbals are one resonance too, but there it won only 6 of 13
+TANK_CATEGORIES = {'shaker'}
+TANK_NEAR = (0.88, 1.13)       # around the peak ...
+TANK_SHARE = 0.75              # ... at least this much of the energy
+TANK_SECONDS = 0.6
+TANK_Q_MAX = 20.0              # the top of the noise Q knob; the sounds measure 23 to 40, hardly nearer when allowed
+TANK_DRIFT = 0.03              # the band-pass stays this near the pitch
+TANK_EDGES = np.geomspace(700.0, 17000.0, 56)
+TANK_FLOOR_DB = -45.0
+TANK_EVALS = 350
+
+
+def _tank_psd(x: np.ndarray, nfft: int = 16384):
+    return scipy.signal.welch(x, SR, nperseg=2048 if len(x) > 4096 else min(1024, len(x)), nfft=nfft)
+
+
+def tank_pitch(x: np.ndarray):
+    """(Hz of x's strongest resonance over 300 Hz, the mean of the energy near it; its share of
+    all the energy there)."""
+    f, power = _tank_psd(x)
+    power = np.where(f > 300.0, power, 0.0)
+    if len(x) < 256 or not power.any():
+        return 0.0, 0.0
+    top = f[power.argmax()]
+    near = (f > top * TANK_NEAR[0]) & (f < top * TANK_NEAR[1])
+    return float((f[near] * power[near]).sum() / power[near].sum()), float(power[near].sum() / power.sum())
+
+
+def _tank_spectrum(x: np.ndarray) -> np.ndarray:
+    f, power = _tank_psd(x, 8192)
+    total = np.concatenate([[0.0], np.cumsum(power)])
+    i = np.searchsorted(f, TANK_EDGES)
+    width = np.maximum(i[1:] - i[:-1], 1)
+    level = 10.0 * np.log10((total[i[:-1] + width] - total[i[:-1]]) / width + 1e-14)
+    return level - 10.0 * np.log10(np.mean(10.0 ** (level / 10.0)))
+
+
+def _tank_envelope(x: np.ndarray) -> np.ndarray:
+    """dB of x's energy over 25 ms, every 5 ms: the flutter of its noise is not to be matched."""
+    e = np.convolve(x ** 2, np.hanning(1102), 'same')[::220]
+    return 10.0 * np.log10(e / max(e.max(), 1e-30) + 1e-6)
+
+
+def fit_tank(path: str, target: 'Target', peak_db: float, seed: int = 3):
+    """(the voice's noise in one band-pass, fitted to a sample that is one resonance,
+    description), or None for another sample."""
+    x = load_target(path, TANK_SECONDS)
+    pitch, share = tank_pitch(x)
+    if share < TANK_SHARE:
+        return None
+    n = max(len(x), int(0.3 * SR))
+    want, shape = _tank_spectrum(x), _tank_envelope(_fit_length(x, n))
+    weight = np.where(want > want.max() + TANK_FLOOR_DB, 1.0, 0.3)
+
+    def error(p: VoiceParams) -> float:
+        y = render(p, n)
+        head, env = y[:len(x)], _tank_envelope(y)
+        heard = (shape > -40.0) | (env > -40.0)
+        gap = np.abs(np.maximum(shape, TANK_FLOOR_DB) - np.maximum(env, TANK_FLOOR_DB))
+        return float((weight * np.abs(want - _tank_spectrum(head))).sum() / weight.sum()
+                     + 0.5 * np.minimum(gap, 20.0)[heard].mean()
+                     + 30.0 * abs(math.log2(max(tank_pitch(head)[0], 1.0) / pitch)))
+
+    # pitch, Q, EQ gain at the pitch, attack (its square root), decay
+    lo = np.array([math.log(pitch * (1.0 - TANK_DRIFT)), math.log(4.0), 0.0, 0.0, math.log(12.0)])
+    hi = np.array([math.log(pitch * (1.0 + TANK_DRIFT)), math.log(TANK_Q_MAX), 24.0, 12.0, math.log(1500.0)])
+    start = (np.array([math.log(pitch), math.log(16.0), 8.0, 1.0, math.log(300.0)]) - lo) / (hi - lo)
+
+    def build(u, noise_env) -> VoiceParams:
+        v = lo + np.asarray(u) * (hi - lo)
+        return VoiceParams(osc_mix=0.0, noise_filter=FILT_BP, noise_freq=math.exp(v[0]), noise_q=math.exp(v[1]),
+                           eq_freq=math.exp(v[0]), eq_gain_db=float(v[2]), noise_env=noise_env,
+                           noise_attack_ms=float(v[3] ** 2), noise_decay_ms=math.exp(v[4]))
+
+    best = None
+    for noise_env in (NENV_EXP, NENV_LINEAR):
+        search = cma.CMAEvolutionStrategy(start, 0.2, {'bounds': [0, 1], 'maxfevals': TANK_EVALS, 'seed': seed,
+                                                       'verbose': -9})
+        while not search.stop():
+            tries = search.ask()
+            search.tell(tries, [error(build(u, noise_env)) for u in tries])
+        if best is None or search.result.fbest < best[0]:
+            best = search.result.fbest, build(search.result.xbest, noise_env)
+    p = set_level(best[1], target, peak_db)
+    return p, f'one resonance at {p.noise_freq:.0f} Hz, Q {p.noise_q:.1f}'
 
 
 SECTION_SECONDS = 10.0     # of a sample the partials section is analysed over (it stops at the end)
@@ -1781,6 +1880,11 @@ def section_one(job: dict) -> dict:
         best = VoiceParams(**{**classic.__dict__, **PARTIALS_DEFAULTS})
         return {'path': job['path'], 'name': job['name'], 'cats': job['cats'], 'params': best,
                 'start_loss': start, 'loss': target.score(best), 'source': 'classic only (one swept tone)',
+                'seconds': time.time() - t0, 'target': target.x, 'n': target.n}
+    tank = fit_tank(job['path'], target, job['peak_db']) if set(job['cats']) & TANK_CATEGORIES else None
+    if tank:
+        return {'path': job['path'], 'name': job['name'], 'cats': job['cats'], 'params': tank[0],
+                'start_loss': start, 'loss': target.score(tank[0]), 'source': tank[1],
                 'seconds': time.time() - t0, 'target': target.x, 'n': target.n}
     best, how = fit_section(classic, job['path'], target, job['peak_db'], job['cats'])
     return {'path': job['path'], 'name': job['name'], 'cats': job['cats'], 'params': best,

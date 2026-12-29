@@ -205,6 +205,24 @@ def test_an_analog_conga_keeps_the_classic_voice_but_a_sampled_one_does_not():
     assert not F.swept_tone(modes) and F.wants_section(['tom', 'perc'], modes)
 
 
+def test_noise_through_one_resonance_is_fitted_by_the_noise_of_the_voice(tmp_path):
+    import scipy.signal
+    rng = np.random.default_rng(7)
+    t = np.arange(int(0.25 * SR)) / SR
+    noise = rng.standard_normal(len(t)) * np.maximum(1.0 - t / 0.25, 0.0)
+    b, a = scipy.signal.iirpeak(4700.0, 30.0, fs=SR)
+    path = tmp_path / 'tambourine.wav'
+    tank = scipy.signal.lfilter(b, a, noise)
+    F.sf.write(str(path), 0.5 * tank / np.abs(tank).max(), SR)
+    target = F.Target(F.load_target(str(path), 2.0), ended=True)
+    p, how = F.fit_tank(str(path), target, -10.0)
+    assert p.noise_filter == F.FILT_BP and p.noise_freq == pytest.approx(4700.0, rel=0.03) and p.noise_q > 10.0
+    assert p.osc_mix == 0.0 and not F.partials_on(p) and 'one resonance' in how
+    # a wide noise has the partials section
+    F.sf.write(str(path), 0.1 * noise, SR)
+    assert F.fit_tank(str(path), target, -10.0) is None
+
+
 def test_a_shaker_fades_in_over_its_time_to_peak():
     rng = np.random.default_rng(4)
     t = np.arange(int(0.15 * SR)) / SR
