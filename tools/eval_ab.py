@@ -316,7 +316,7 @@ def register(store: Store, samples_dir, fit_dir, label: str, set_name: str = '',
     added = known = missing = 0
     for patch in sorted(fit_dir.rglob('*.mtdrum')):
         rel = patch.relative_to(fit_dir)
-        if only.lower() not in str(rel).lower():
+        if only.lower() not in rel.as_posix().lower():
             continue
         original = find_original(samples_dir, rel)
         if original is None:
@@ -330,7 +330,7 @@ def register(store: Store, samples_dir, fit_dir, label: str, set_name: str = '',
             wav = tmp
         try:
             cats = fs.categories_for(original, samples_dir)
-            sample_id = add_sample(store, set_name, str(rel.with_suffix('')), original,
+            sample_id = add_sample(store, set_name, rel.with_suffix('').as_posix(), original,
                                    rel.parts[0] if len(rel.parts) > 1 else '', cats[0] if cats else 'other')
             score = scores.get(patch.stem, (None, None))
             fit_id, new = add_fit(store, sample_id, patch, wav, 'register', *score)
@@ -501,7 +501,7 @@ def scan_folder(folder, out_csv, log=print) -> list:
         cats = fs.categories_for(path, folder)
         hits = multi_hit(path, cats[0] if cats else 'other')
         if hits:
-            rows.append({'sample': str(path.relative_to(folder)), 'category': '+'.join(cats) or 'other',
+            rows.append({'sample': path.relative_to(folder).as_posix(), 'category': '+'.join(cats) or 'other',
                          'strikes': len(hits), 'at_ms': ' '.join(map(str, hits))})
     with open(out_csv, 'w', newline='', encoding='utf-8') as f:
         w = csv.DictWriter(f, fieldnames=['sample', 'category', 'strikes', 'at_ms'])
