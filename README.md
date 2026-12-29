@@ -350,9 +350,9 @@ Fast and Downtempo Beats): up to twelve patterns of that style on the 808 or
 CR-8000, DMX and LM2 kits, are drum patches fitted to samples of each machine with
 `tools/fit_samples.py` (see below); a drum not fitted yet plays a stand-in
 from another kit. Every take fitted to the samples of a machine whose fit is
-done is a factory drum patch in the INST library: about 1,750 so far, from
+done is a factory drum patch in the INST library: about 1,800 so far, from
 the 505, 606, 626, 707, 727, 808, 909 (508 takes), CR-78 and CR-8000, the DMX, LinnDrum, Drumulator, SP-12,
-SP-1200, RZ-1, AirBase 99, DR-55 and DR-110. The TR-8 kit is made of drum
+SP-1200, RZ-1, AirBase 99, DR-55, DR-110 and Minipops. The TR-8 kit is made of drum
 patches fitted to TR-8 samples; all 41 of them are factory drum patches too.
 
 Pythonic includes 8 built-in drum sounds:

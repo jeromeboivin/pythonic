@@ -31,7 +31,7 @@ RATINGS_FILE = Path(__file__).resolve().parent / 'drum_ratings.json'
 MACHINES = ('505', '606', '626', '707', '727', '808', '909', 'CR-78', 'CR-8000', 'DMX', 'LM2', 'TR-8')
 # The machines the factory drum patches are fitted to, as their names start
 PATCH_MACHINES = ('505', '606', '626', '707', '727', '808', '909', 'CR-78', 'CR-8000', 'TR-8', 'DR-55', 'DR-110',
-                  'DMX', 'LM2', 'Drumulator', 'SP-12', 'SP-1200', 'RZ-1', 'AirBase 99')
+                  'DMX', 'LM2', 'Drumulator', 'SP-12', 'SP-1200', 'RZ-1', 'AirBase 99', 'Minipops')
 # The machines with a factory preset, in machine order
 PRESET_MACHINES = ('505', '606', '626', '707', '727', '808', '909', 'CR-78')
 # The genres with a factory preset, after the machines
@@ -83,16 +83,18 @@ def _stamps():
 
 @functools.lru_cache(maxsize=2)
 def _patches(stamps):
+    fitted = {}
+    if PATCHES_FILE.is_file():
+        with open(PATCHES_FILE, encoding='utf-8') as f:
+            fitted = {sound['name']: sound for sound in json.load(f)['patches']}
     found, names = [], set()
     for kit in kits():
         for sound in kit['channels']:
             if sound['name'] not in names:
-                found.append((sound['name'], sound))
+                # its drum patch, not the kit's copy: a kit sets the levels of its mix
+                found.append((sound['name'], fitted.get(sound['name'], sound)))
                 names.add(sound['name'])
-    if PATCHES_FILE.is_file():
-        with open(PATCHES_FILE, encoding='utf-8') as f:
-            more = json.load(f)['patches']
-        found += sorted(((s['name'], s) for s in more if s['name'] not in names), key=lambda p: p[0])
+    found += sorted(((name, sound) for name, sound in fitted.items() if name not in names), key=lambda p: p[0])
     return tuple(found), dict(found)
 
 
@@ -100,7 +102,8 @@ def patches():
     """The factory drum patches: (name, sound) of every channel of every
     factory kit, in machine then channel order ("505 Kick 01", ...; a sound two
     kits share comes once), then the drum patches of drum_patches.json the
-    kits leave out, in name order. Read once while the files stay the same:
+    kits leave out, in name order. A sound of drum_patches.json comes at its own level,
+    not that of a kit's mix. Read once while the files stay the same:
     the sounds are not to be changed (patch() gives a copy)."""
     return list(_patches(_stamps())[0])
 

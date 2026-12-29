@@ -69,7 +69,20 @@ def test_the_fitted_kits_are_takes_shipped_as_drum_patches():
     for machine in FITTED_KITS:
         for sound in factory.kits()[MACHINES.index(machine)]['channels']:
             assert sound['name'].startswith(f'{machine} '), (machine, sound['name'])
-            assert fitted[sound['name']] == sound, (machine, sound['name'])
+            # a kit may set the level of a take for its mix, never louder, and nothing else
+            assert {**fitted[sound['name']], 'level_db': sound['level_db']} == sound, (machine, sound['name'])
+            assert sound['level_db'] <= fitted[sound['name']]['level_db'], (machine, sound['name'])
+
+
+def test_the_909_kit_is_mixed_and_its_drum_patches_keep_their_own_level():
+    kit = {s['name']: s['level_db'] for s in factory.kits()[MACHINES.index('909')]['channels']}
+    assert list(kit) == ['909 Kick 39', '909 Snare 97', '909 Low Tom 58', '909 Rim 01', '909 Clap 52 Dry',
+                         '909 Closed Hat 14', '909 Open Hat 12', '909 Ride 14']
+    fitted = fitted_patches()
+    down = {name: fitted[name]['level_db'] - level for name, level in kit.items()}
+    assert down['909 Kick 39'] == 0.0 and down['909 Ride 14'] == pytest.approx(11.0, abs=0.01)
+    for name in kit:
+        assert factory.patch(name) == fitted[name]
 
 
 def test_the_808_kit_is_its_chosen_fitted_takes_and_every_take_is_a_drum_patch():
