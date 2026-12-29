@@ -334,7 +334,7 @@ when it starts (its menu: recall kit).
   BDs); SHIFT goes to the next or previous category; a channel button
   changes the channel.
 - **SOUNDS** opens the drum patch library as a list, by machine (505 to 909,
-  CR-8000, DR-55, Drumulator, ...) and by drum type. It starts with the sounds
+  CR-78, DR-55, Drumulator, ...) and by drum type. It starts with the sounds
   graded good or perfect by ear (★ for perfect); *all* shows every one. A
   click loads a sound into the selected channel and plays it, and the arrow
   keys move through the list.
@@ -350,8 +350,8 @@ Fast and Downtempo Beats): up to twelve patterns of that style on the 808 or
 CR-8000, DMX and LM2 kits, are drum patches fitted to samples of each machine with
 `tools/fit_samples.py` (see below); a drum not fitted yet plays a stand-in
 from another kit. Every take fitted to the samples of a machine whose fit is
-done is a factory drum patch in the INST library: about 1,500 so far, from
-the 505, 606, 707, 808, 909 (508 takes) and CR-8000, the DMX, LinnDrum, Drumulator, SP-12,
+done is a factory drum patch in the INST library: about 1,750 so far, from
+the 505, 606, 626, 707, 727, 808, 909 (508 takes), CR-78 and CR-8000, the DMX, LinnDrum, Drumulator, SP-12,
 SP-1200, RZ-1, AirBase 99, DR-55 and DR-110. The TR-8 kit is made of drum
 patches fitted to TR-8 samples; all 41 of them are factory drum patches too.
 

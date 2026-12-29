@@ -30,7 +30,7 @@ RATINGS_FILE = Path(__file__).resolve().parent / 'drum_ratings.json'
 # The factory kits, in kit (program) order
 MACHINES = ('505', '606', '626', '707', '727', '808', '909', 'CR-78', 'CR-8000', 'DMX', 'LM2', 'TR-8')
 # The machines the factory drum patches are fitted to, as their names start
-PATCH_MACHINES = ('505', '606', '626', '707', '727', '808', '909', 'CR-8000', 'TR-8', 'DR-55', 'DR-110',
+PATCH_MACHINES = ('505', '606', '626', '707', '727', '808', '909', 'CR-78', 'CR-8000', 'TR-8', 'DR-55', 'DR-110',
                   'DMX', 'LM2', 'Drumulator', 'SP-12', 'SP-1200', 'RZ-1', 'AirBase 99')
 # The machines with a factory preset, in machine order
 PRESET_MACHINES = ('505', '606', '626', '707', '727', '808', '909', 'CR-78')
