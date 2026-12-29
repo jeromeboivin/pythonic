@@ -217,8 +217,12 @@ def short_tones(x, n: int = SHORT_TONES) -> np.ndarray:
     return np.array(rows).reshape(-1, 4)
 
 
+GATE_LEFT = 0.02        # a low tone still ringing after the cut carries more of the energy than this
+
+
 def gate(x):
-    """(cut s, fade s) where x holds and then drops away fast, or None: a two-line fit of
+    """(cut s, fade s) where x holds and then drops away fast, or None (also when a drum under
+    2 kHz rings on past it, as a conga struck with a hat: the cut would stop both): a two-line fit of
     its level above 2 kHz (1 ms RMS, dB) from the peak to 60 dB under it, the second line at
     least 3 times as steep as the first and over 15 dB long. The fade is -60 dB at the
     second line's slope."""
@@ -240,7 +244,9 @@ def gate(x):
     _, c, s1, s2 = best
     if s2 > -0.1 or s2 > 3.0 * min(s1, -0.01) or seg[c] - seg[-1] < 15.0:
         return None
-    return (k + c) / 1000.0, float(np.clip(60.0 / -s2, 1.0, 4000.0)) / 1000.0
+    cut, fade = (k + c) / 1000.0, float(np.clip(60.0 / -s2, 1.0, 4000.0)) / 1000.0
+    left = np.sum(x[int((cut + fade / 4.0) * SR):] ** 2)
+    return None if left > GATE_LEFT * np.sum(x ** 2) else (cut, fade)
 
 
 def _cut_gain(t, cut, fade):

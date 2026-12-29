@@ -243,3 +243,11 @@ def test_a_patch_with_the_section_writes_it_and_its_classic_version():
     rows = parse_bands(parsed['PartBands'])
     assert len(rows) == PARTIAL_BANDS and rows[20, 2] == pytest.approx(0.05, rel=0.01)
     assert 'Partials' not in F.patch_dict(VoiceParams(), 'Plain', False)
+
+
+def test_a_hat_that_stops_does_not_cut_a_conga_struck_with_it():
+    rng = np.random.default_rng(11)
+    t = np.arange(int(0.2 * FP.SR)) / FP.SR
+    hat = 0.3 * rng.standard_normal(len(t)) * np.where(t < 0.03, 1.0, 10.0 ** (-(t - 0.03) / 0.004))
+    assert FP.gate(hat)[0] == pytest.approx(0.03, abs=0.006)
+    assert FP.gate(hat + np.sin(2 * np.pi * 202.0 * t) * np.exp(-t / 0.05)) is None
