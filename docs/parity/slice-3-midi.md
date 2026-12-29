@@ -20,6 +20,10 @@ with different sounds on each channel.
 - [ ] Program change 0-11 while stopped: pattern A-L is selected (button and lane editor follow); while playing: the pattern is queued (flashes blue) and takes over at the end of the bar; program change 12+ does nothing.
 - [ ] MIDI Start: playback starts from step 1 of the selected pattern, the play button lights; Stop: it stops, the position goes back to step 1; Continue after Stop: playback resumes.
 - [ ] MIDI clock at 93 BPM: the BPM entry shows 93 within two beats.
+- [ ] MIDI clock at 120.4 BPM with a metronome on the master, MIDI Start: after five minutes the kick still falls on the metronome.
+- [ ] While synced, load a preset with another tempo: the BPM entry goes back to the master's and the beat does not move.
+- [ ] Stop the master in the middle of a bar, then Continue: the pattern goes on from there, on the beat.
+- [ ] Press play here while the master plays: the pattern joins on its next step.
 - [ ] The MIDI LED blinks on any incoming message.
 
 ## CC map and learn (1.6.3, 1.7.6)

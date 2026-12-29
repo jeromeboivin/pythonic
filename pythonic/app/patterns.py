@@ -47,8 +47,8 @@ audio thread, so they apply in order with the queued sets:
   touching the selection (does nothing while playing).
 
 Pad hits are ``AppCore.trigger(channel, velocity, at)``. MIDI calls
-``select`` and ``play`` / ``stop`` / ``resume`` directly: they queue the change
-for block start without waiting.
+``select``, ``play`` and ``stop`` directly: they queue the change for block
+start without waiting.
 
 During playback the selection follows the playing pattern when a chain or the
 queue moves on (the audio engine does this at the pattern change).
@@ -438,17 +438,23 @@ class Patterns:
     def _playing(self):
         return {'playing': True, 'pattern': PATTERN_NAMES[self.pm.playing_pattern_index]}
 
-    def play(self):
-        """Start the selected pattern, from any thread (MIDI start)."""
-        self._core.audio.submit_call(self._apply_play)
+    def _apply_cue(self, cue):
+        """Play on a clock of the MIDI master (see clock.py)."""
+        self._core.audio.clock_follow.cue(cue)
+        if not cue.resumed or cue.located:
+            return self._apply_play()
+        # A new start for the sequencer, even when it never saw the stop
+        self.pm.playback_generation = getattr(self.pm, 'playback_generation', 0) + 1
+        return self._apply_resume()
+
+    def play(self, cue):
+        """Start the selected pattern on a clock Cue, from any thread (MIDI
+        start, or continue from a song position)."""
+        self._core.audio.submit_call(self._apply_cue, cue)
 
     def stop(self):
         """Stop, from any thread (MIDI stop)."""
         self._core.audio.submit_call(self._apply_stop)
-
-    def resume(self):
-        """Continue, from any thread (MIDI continue)."""
-        self._core.audio.submit_call(self._apply_resume)
 
     def _verb_play(self, pattern=None):
         index = None if pattern is None else pattern_index(pattern)

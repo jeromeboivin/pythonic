@@ -89,7 +89,7 @@ action thread (modules finishing deferred actions).
 | `factory.presets` | read-only list | the factory presets' file names: the machines' (`505 Beats.json` .. `CR-78 Beats.json`), then the genres' (`House Beats.json` .. `Downtempo Beats.json`) |
 | `factory.patches` | read-only list | the factory drum patches: the channel sounds of the twelve factory kits, in machine order (`505 Kick 01` .. `TR-8 Closed Hat 01`), each name once, then the other fitted drum patches (TR-8, and every take of each machine whose fit is done, such as the 808's), by name; each name starts with its machine |
 | `midi.device`, `midi.connected`, `midi.synced_tempo`, `midi.learning` | read-only | MIDI input state; `describe('midi.device')['labels']` lists the ports of the last scan |
-| `midi.base_note` (0..120), `midi.clock_sync`, `midi.cc_map` ({CC: target}), `midi.pitchbend_target` | settings | saved at once; a target is an address or `selected.<sound suffix>` (the selected channel) |
+| `midi.base_note` (0..120), `midi.clock_sync`, `midi.cc_map` ({CC: target}), `midi.pitchbend_target` | settings | saved at once; a target is an address or `selected.<sound suffix>` (the selected channel). While `midi.clock_sync` is on and a clock arrives, the sequencer plays on the master's beat at its exact tempo; `global.tempo` shows it in whole BPM and other sets of it do not last |
 | `audio.running|device|device_is_default|sample_rate|synth_rate|block_size|buffer_ms|mono` | read-only | the running stream |
 | `audio.output_devices`, `audio.input_devices`, `audio.default_input` | read-only | device names |
 | `pref.*` | settings | below |

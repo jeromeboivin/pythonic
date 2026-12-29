@@ -23,7 +23,9 @@ from collections import deque
 
 import numpy as np
 
-from pythonic.sequencer import StepSequencer
+from pythonic.sequencer import MAX_ERROR_TICKS, StepSequencer
+
+from .clock import CLOCK_TICKS, BlockTimer, ClockFollow
 
 _TRIGGER = 0
 _CALL = 1
@@ -165,6 +167,9 @@ class AudioEngine:
         self.sequencer = StepSequencer(pattern_manager, synth.sr)
         self._seq_generation = -1
         self._followed_pattern = None  # playing pattern the selection last followed
+        self.clock_follow = ClockFollow()  # external MIDI clock
+        self._block_timer = BlockTimer()
+        self.output_latency = 0.0  # seconds from a callback to its first sample's sound
         self.on_pattern_start = None  # f(pattern index) when a pattern starts playing (kits)
 
         # Performance counters (written by the callback only)
@@ -263,8 +268,8 @@ class AudioEngine:
     def install(self, synth, sequencer):
         """Swap in a synth built off the audio thread (runs at block start)."""
         self.synth = synth
+        sequencer.take_over(self.sequencer)  # playing goes on
         self.sequencer = sequencer
-        self._seq_generation = -1
         self._ratio = self.out_rate / synth.sr
         self._reset_resampler()
 
@@ -333,16 +338,18 @@ class AudioEngine:
         synth_frames = frames if ratio == 1.0 else max(1, int(round(frames / ratio)))
 
         # Sample-accurate pattern sequencing
+        block_time = self._block_timer.time(now, frames / self.out_rate)
         events = []
         sequencer = self.sequencer
         if pm.is_playing:
             generation = getattr(pm, 'playback_generation', 0)
             if not sequencer.running or generation != self._seq_generation:
                 self._seq_generation = generation
-                sequencer.start(None, synth_clock=synth.sample_clock)
+                self._start_sequencer(synth)
                 self._followed_pattern = pm.playing_pattern_index
                 if self.on_pattern_start is not None:
                     self.on_pattern_start(pm.playing_pattern_index)
+            self.clock_follow.follow(sequencer, now, block_time + self.output_latency)
             trigger_start = time.perf_counter()
             events = sequencer.advance(synth_frames)
             playing = pm.playing_pattern_index
@@ -398,6 +405,22 @@ class AudioEngine:
         if trigger_time > 0:
             self.trigger_times.append(trigger_time)
         self.process_times.append(process_time)
+
+    def _start_sequencer(self, synth):
+        """Start at the first step, or where a MIDI continue goes on."""
+        sequencer = self.sequencer
+        if sequencer.running:
+            sequencer.stop()  # stopped and started within a block: note its place
+        sequencer.start(None, synth_clock=synth.sample_clock)
+        cue = self.clock_follow.begin()
+        if cue is None:
+            return
+        if cue.located:
+            sequencer.locate(cue.song * CLOCK_TICKS)
+        elif cue.resumed:
+            held = sequencer.resume()
+            if held is not None and abs(held - cue.song * CLOCK_TICKS) > MAX_ERROR_TICKS:
+                self.clock_follow.hold(held)  # it was not playing with this master
 
     # ------------------------------------------------------------------ resampling
     def _reset_resampler(self):
@@ -487,10 +510,12 @@ class AudioEngine:
             with self._lock:
                 self._drain_inline()
                 self._gen = gen
+                self._block_timer.reset()
                 self._live = True
             finished, exc = run_with_timeout(stream.start, self.stream_timeout)
             if finished and exc is None:
                 self._stream = stream
+                self.output_latency = self._stream_latency(stream)
                 self.device_index = dev
                 self._device_name = self._resolve_device_name(dev)
                 info = self.status()
@@ -511,6 +536,15 @@ class AudioEngine:
             run_with_timeout(lambda s=stream: (s.abort(), s.close()), self.stream_timeout)
         print("ERROR: Could not open any audio device!", flush=True)
         raise AudioUnavailable('Could not open any audio device (' + '; '.join(errors) + ')')
+
+    @staticmethod
+    def _stream_latency(stream):
+        """The output latency the sound card reports, 0 when it makes no sense."""
+        try:
+            latency = float(stream.latency)
+        except (AttributeError, TypeError, ValueError):
+            return 0.0
+        return latency if 0.0 <= latency <= 1.0 else 0.0
 
     def stop(self):
         """Abort the stream with a timeout. Returns an error message or None."""

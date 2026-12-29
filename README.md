@@ -52,7 +52,7 @@ Perfect for producers, sound designers, and developers interested in audio synth
 
 ### Workflow Features
 - **Two interfaces, one core** - The web panel and the tkinter window share presets, patterns and preferences
-- **MIDI Support** - Notes, program changes, clock sync, learned CCs with pickup, pitch bend
+- **MIDI Support** - Notes, program changes, clock sync locked to the master's beat (start, stop, continue, song position), learned CCs with pickup, pitch bend
 - **Pattern Sequencer** - 12 patterns of 1-64 steps with velocity, accents, fills, probability, substeps and chains
 - **Sound Morph** - Blend between two learned sets of sounds
 - **Undo / Redo** - Every edit, drag and preset change

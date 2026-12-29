@@ -8,8 +8,9 @@ its MIDI thread, which routes it:
 - **Note on** (base note .. base note + 7, velocity > 0): ``core.trigger``
   with the arrival time, so the hit lands at the matching sample offset.
 - **Program change** 0-11: selects pattern A-L (queued while playing).
-- **Start / stop / continue**: the transport. **Clock**: ``global.tempo``
-  while clock sync is on.
+- **Start / stop / continue / song position**: the transport. **Clock**: while
+  clock sync is on the sequencer plays on the master's beat (``clock.py``) and
+  ``global.tempo`` shows its tempo, whatever else sets it (a preset, a knob).
 - **Control change**: the address its CC maps to, at the 0..1 position of the
   CC over the address's ``describe()`` range and curve, with pickup. While MIDI
   learn runs, the next CC is mapped to the learn target instead.
@@ -36,12 +37,12 @@ import queue
 import sys
 import threading
 import time
-from typing import List, Optional
 
 from .sound import (
     CHANNEL_CC_PARAMETERS, GLOBAL_CC_PARAMETERS, SELECTED_PREFIX, SOUND_SUFFIXES,
     cc_parameter_target, resolve_target,
 )
+from .clock import MidiClock
 from .registry import Address
 
 NUM_CHANNELS = 8
@@ -144,60 +145,6 @@ def close_input(port, settle=0.05):
     port.close()
 
 
-class ClockTempo:
-    """Tempo from MIDI clock (24 per quarter note), from message arrival times.
-
-    Averages over the last 192 clocks, checks every 48 clocks, needs 48 clocks
-    for a first reading, restarts after 0.5 s without clock, and reports a
-    whole BPM in 20..300 when it moves by 1 or more.
-    """
-
-    PPQN = 24
-    WINDOW = 192
-    UPDATE_INTERVAL = 48
-    MIN_SAMPLES = 48
-    TIMEOUT_S = 0.5
-    MIN_BPM = 20.0
-    MAX_BPM = 300.0
-
-    def __init__(self):
-        self.times: List[float] = []
-        self.since_update = 0
-        self.reported = 0
-
-    def reset(self, full=False):
-        self.times.clear()
-        self.since_update = 0
-        if full:
-            self.reported = 0
-
-    def tick(self, at) -> Optional[int]:
-        """Add one clock; returns a new tempo to report, else None."""
-        times = self.times
-        if times and at - times[-1] > self.TIMEOUT_S:
-            self.reset()
-        times.append(at)
-        self.since_update += 1
-        if len(times) > self.WINDOW:
-            del times[:len(times) - self.WINDOW]
-        if self.since_update < self.UPDATE_INTERVAL:
-            return None
-        self.since_update = 0
-        if len(times) < self.MIN_SAMPLES:
-            return None
-        span = times[-1] - times[0]
-        if span <= 0:
-            return None
-        bpm = 60.0 / (span / (len(times) - 1) * self.PPQN)
-        if not self.MIN_BPM <= bpm <= self.MAX_BPM:
-            return None
-        bpm = int(round(bpm))
-        if self.reported == 0 or abs(bpm - self.reported) >= 1:
-            self.reported = bpm
-            return bpm
-        return None
-
-
 class _Pickup:
     """Pickup state of one control: where its controller is and whether it follows."""
 
@@ -226,7 +173,9 @@ class MidiInput:
         self._device_entry = None
         self.base_note = max(0, min(MAX_BASE_NOTE, int(preferences.get('midi_base_note', 36))))
         self.clock_sync = bool(preferences.get('midi_clock_sync', True))
-        self._tempo = ClockTempo()
+        self._master = MidiClock(lambda: core.get('global.tempo'))
+        self._shown_tempo = 0  # the synced tempo last reported
+        core.audio.clock_follow.source = lambda: self._master.grid if self.clock_sync else None
         self._cc_map = self._read_cc_map()
         self._pitchbend_target = self._read_pitchbend_target()
         self._learn = None   # (action id, target)
@@ -249,7 +198,7 @@ class MidiInput:
                     undoable=False))
         reg(Address('midi.clock_sync', get=lambda: self.clock_sync, set=self._set_clock_sync,
                     kind='bool', default=True, queued=False, undoable=False))
-        reg(Address('midi.synced_tempo', get=lambda: self._tempo.reported, kind='int',
+        reg(Address('midi.synced_tempo', get=lambda: self._shown_tempo, kind='int',
                     unit='BPM'))
         reg(Address('midi.cc_map', get=self.cc_map, set=self._set_cc_map, kind='map',
                     queued=False, undoable=False))
@@ -293,8 +242,6 @@ class MidiInput:
 
     def _set_clock_sync(self, enabled):
         self.clock_sync = enabled
-        if not enabled:
-            self._tempo.reset()
         self._prefs.set('midi_clock_sync', enabled)
 
     def _clean_map(self, mapping):
@@ -501,19 +448,28 @@ class MidiInput:
             if msg.program < NUM_PATTERNS:
                 self._core.patterns.select(msg.program)
         elif kind == 'clock':
-            if self.clock_sync:
-                bpm = self._tempo.tick(at)
-                if bpm is not None:
-                    self._core.set('global.tempo', bpm, record=False)
-                    self._core._note_change('midi.synced_tempo', bpm)
+            # Counted with clock sync off too, to know the beat when it is turned on
+            bpm = self._master.tick(at)
+            if bpm is not None and self.clock_sync:
+                self._show_tempo(bpm)
         elif kind == 'start':
-            self._tempo.reset(full=True)
             self._core.patterns.stop()  # drops the queue, then plays from step 1
-            self._core.patterns.play()
+            self._core.patterns.play(self._master.start(at))
         elif kind == 'stop':
+            self._master.stop()
             self._core.patterns.stop()
+        elif kind == 'songpos':
+            self._master.locate(msg.pos)
         elif kind == 'continue':
-            self._core.patterns.resume()
+            self._core.patterns.play(self._master.resume(at))
+
+    def _show_tempo(self, bpm):
+        core = self._core
+        if core._latest('global.tempo') != bpm:
+            core.set('global.tempo', bpm, record=False)
+        if self._shown_tempo != bpm:
+            self._shown_tempo = bpm
+            core._note_change('midi.synced_tempo', bpm)
 
     # ------------------------------------------------------------------ CC
     def _on_cc(self, control, value):

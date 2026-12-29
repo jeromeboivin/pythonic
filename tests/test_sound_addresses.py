@@ -237,7 +237,7 @@ def test_addresses_follow_a_rebuilt_synth(make_core):
     core = make_core(audio_backend=None)
     core.set('ch2.osc.freq', 321.0)
     new = core._rebuild_synth(core.synth, 22050)
-    core._install_synth((new, None))
+    core._install_synth((new, core.audio.sequencer))
     assert core.get('ch2.osc.freq') == pytest.approx(321.0)
     core.set('ch2.osc.freq', 654.0)
     assert new.channels[1].oscillator.frequency == pytest.approx(654.0)
