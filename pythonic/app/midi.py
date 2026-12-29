@@ -31,6 +31,7 @@ ghost marker.
 ``undo.py``). The MIDI clock tempo and pitch bend are not journaled.
 """
 
+import gc
 import queue
 import sys
 import threading
@@ -117,6 +118,30 @@ def import_mido(platform=sys.platform, refusal=coremidi_refusal):
             print(f"MIDI input not available (macOS refused a MIDI connection: {status})")
             return None
     return mido
+
+
+def close_input(port, settle=0.05):
+    """Close a mido input port while messages arrive.
+
+    python-rtmidi's close_port() holds the GIL while it waits for RtMidi's
+    input thread to end. A message that arrives just then (a clock comes about
+    every 20 ms) has that thread wait for the GIL in our callback: neither
+    goes on, and the whole app freezes. So the thread is cut off from Python
+    first. Cancelling the callback alone is not safe either: it frees what a
+    callback under way is using, which crashes the process. Hence the steps:
+    the clocks are dropped in RtMidi, the callback is cancelled but kept
+    alive until a last one has ended, and only then the thread is ended.
+    """
+    rt = getattr(port, '_rt', None)  # RtMidi, behind mido's rtmidi backend
+    if rt is not None:
+        rt.ignore_types(True, True, True)  # sysex, clock, active sensing
+        time.sleep(settle)                 # without the GIL
+        callback = gc.get_referents(rt)    # it has no public name
+        rt.cancel_callback()
+        time.sleep(settle)
+        rt.close_port()  # mido's close() would set a callback again first
+        del callback
+    port.close()
 
 
 class ClockTempo:
@@ -355,7 +380,7 @@ class MidiInput:
             port, self._port, self._port_name = self._port, None, None
         if port is not None:
             try:
-                port.close()
+                close_input(port)
             except Exception:
                 pass
         return port is not None

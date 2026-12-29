@@ -8,12 +8,16 @@ stream.
 """
 
 import math
+import subprocess
+import sys
 import time
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from pythonic.app import AppCore
-from pythonic.app.midi import import_mido
+from pythonic.app.midi import close_input, import_mido
 from tests.fake_audio import FakeAudioBackend
 from tests.fake_midi import FakeMidiBackend, cc, message, note_on, pitchwheel, program_change
 
@@ -546,3 +550,71 @@ def test_when_coremidi_cannot_be_asked_rtmidi_tries_as_before():
     def broken():
         raise OSError('no CoreMIDI framework')
     assert import_mido(platform='darwin', refusal=broken) is not None
+
+
+# ---------------------------------------------------------------------------
+# closing a port while messages arrive
+# ---------------------------------------------------------------------------
+
+def test_the_port_is_cut_off_from_python_before_it_is_closed():
+    calls = []
+
+    class Rt:
+        def ignore_types(self, sysex, timing, active_sense):
+            calls.append(('ignore_types', timing))
+
+        def cancel_callback(self):
+            calls.append('cancel_callback')
+
+        def close_port(self):
+            calls.append('close_port')
+
+    port = SimpleNamespace(_rt=Rt(), close=lambda: calls.append('close'))
+    close_input(port, settle=0.0)
+    assert calls == [('ignore_types', True), 'cancel_callback', 'close_port', 'close']
+
+
+# A deadlock in close_port() keeps the GIL: only another process can tell
+CLOSE_UNDER_A_CLOCK = """
+import threading, time
+import mido
+from pythonic.app.midi import close_input
+try:
+    out = mido.open_output('PythonicCloseTest', virtual=True)
+except Exception as exc:
+    print('no virtual MIDI port:', exc)
+    raise SystemExit(77)
+def clocks():
+    while True:
+        out.send(mido.Message('clock'))
+        time.sleep(0.001)
+def work():
+    while True:
+        sum(range(3000))
+        time.sleep(0.0005)
+for target in (clocks, work, work):
+    threading.Thread(target=target, daemon=True).start()
+name = [n for n in mido.get_input_names() if 'PythonicCloseTest' in n][0]
+for i in range(25):
+    port = mido.open_input(name, callback=lambda msg: None)
+    time.sleep(0.02 + 0.0007 * (i % 13))
+    close_input(port)
+print('closed', flush=True)
+import os
+os._exit(0)
+"""
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'),
+                    reason='needs a virtual ALSA port (CoreMIDI may refuse, Windows has none)')
+def test_a_port_closes_while_a_clock_runs():
+    pytest.importorskip('rtmidi')
+    try:
+        result = subprocess.run([sys.executable, '-c', CLOSE_UNDER_A_CLOCK], timeout=30,
+                                capture_output=True, text=True,
+                                cwd=Path(__file__).resolve().parent.parent)
+    except subprocess.TimeoutExpired:
+        pytest.fail('closing the MIDI port froze the process')
+    if result.returncode == 77:
+        pytest.skip(result.stdout.strip())
+    assert result.returncode == 0 and 'closed' in result.stdout, result.stderr
